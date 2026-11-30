@@ -1,0 +1,146 @@
+{
+  "name": "leetcode-java-debugger",
+  "displayName": "LeetCode Java Debugger",
+  "description": "在本地调试 VSCode LeetCode 插件生成的 Java 题解：断点、单步、看变量。",
+  "version": "0.1.0",
+  "publisher": "fangtudou",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.75.0"
+  },
+  "categories": [
+    "Debuggers",
+    "Other"
+  ],
+  "keywords": [
+    "leetcode",
+    "java",
+    "debug",
+    "debugger"
+  ],
+  "activationEvents": [
+    "onLanguage:java"
+  ],
+  "main": "./out/src/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "lcJavaDebug.debug",
+        "title": "调试当前题目",
+        "category": "LeetCode"
+      },
+      {
+        "command": "lcJavaDebug.run",
+        "title": "运行当前题目",
+        "category": "LeetCode"
+      },
+      {
+        "command": "lcJavaDebug.pickCase",
+        "title": "选择 / 输入测试用例",
+        "category": "LeetCode"
+      },
+      {
+        "command": "lcJavaDebug.showGenerated",
+        "title": "查看生成的 Runner",
+        "category": "LeetCode"
+      },
+      {
+        "command": "lcJavaDebug.setup",
+        "title": "初始化调试环境",
+        "category": "LeetCode"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "lcJavaDebug.debug",
+        "key": "f5",
+        "when": "lcJavaDebug.isProblemFile && editorTextFocus"
+      },
+      {
+        "command": "lcJavaDebug.run",
+        "key": "ctrl+f5",
+        "when": "lcJavaDebug.isProblemFile && editorTextFocus"
+      }
+    ],
+    "menus": {
+      "editor/context": [
+        {
+          "command": "lcJavaDebug.debug",
+          "when": "lcJavaDebug.isProblemFile",
+          "group": "lcJavaDebug@1"
+        },
+        {
+          "command": "lcJavaDebug.run",
+          "when": "lcJavaDebug.isProblemFile",
+          "group": "lcJavaDebug@2"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "LeetCode Java Debugger",
+      "properties": {
+        "leetcodeJavaDebug.javaPath": {
+          "type": "string",
+          "default": "",
+          "description": "java 可执行文件路径。留空则依次尝试 JAVA_HOME/bin/java、PATH 中的 java。"
+        },
+        "leetcodeJavaDebug.javacPath": {
+          "type": "string",
+          "default": "",
+          "description": "javac 可执行文件路径。留空则依次尝试 JAVA_HOME/bin/javac、PATH 中的 javac。"
+        },
+        "leetcodeJavaDebug.debuggerType": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "java",
+            "jdk"
+          ],
+          "default": "auto",
+          "description": "使用哪个 VSCode Java 调试器。auto 会优先使用 redhat.java（类型 java），否则使用 Oracle Java+（类型 jdk）。"
+        },
+        "leetcodeJavaDebug.workDirName": {
+          "type": "string",
+          "default": ".lcdebug",
+          "description": "存放生成的 Runner 与编译产物的目录名（位于工作区根目录）。"
+        },
+        "leetcodeJavaDebug.vmArgs": {
+          "type": "string",
+          "default": "",
+          "description": "启动被测 JVM 时附加的参数，例如 -Xmx512m。"
+        },
+        "leetcodeJavaDebug.compareExpected": {
+          "type": "boolean",
+          "default": true,
+          "description": "运行后把实际输出与题目描述里的「输出」做比对。"
+        },
+        "leetcodeJavaDebug.keepGenerated": {
+          "type": "boolean",
+          "default": true,
+          "description": "保留生成的 Runner 源码，便于排查问题。"
+        },
+        "leetcodeJavaDebug.compileMode": {
+          "type": "string",
+          "enum": [
+            "inplace",
+            "copy"
+          ],
+          "default": "inplace",
+          "description": "inplace：直接编译你打开的文件（断点打在原文件上）；copy：先复制成 类名.java 再编译（原文件名不合法或断点绑不上时的退路）。"
+        }
+      }
+    }
+  },
+  "scripts": {
+    "compile": "tsc -p .",
+    "watch": "tsc -p . -w",
+    "test": "npm run compile && node --test out/test/",
+    "e2e": "bash scripts/e2e.sh",
+    "package": "npx --yes @vscode/vsce package --no-dependencies"
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.0",
+    "@types/vscode": "^1.75.0",
+    "typescript": "^5.4.0"
+  }
+}

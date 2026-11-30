@@ -1,0 +1,14 @@
+.vscode/**
+src/**
+test/**
+node_modules/**
+.npm-cache/**
+out/test/**
+**/*.map
+**/*.ts
+tsconfig.json
+.gitignore
+scripts/**
+*.vsix
+docs/**
+.DS_Store

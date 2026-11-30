@@ -1,0 +1,128 @@
+# LeetCode Java Debugger
+
+在 VSCode 里**调试**用 LeetCode 插件拉的 Java 题目：断点、单步、看变量，就像调试普通 Java 程序。
+
+官方 LeetCode 插件的「测试」是把代码发到服务器上跑，本地没有进程，所以断不了点。这个扩展在你本地补上「编译 → 驱动 → 调试会话」这一段。
+
+## 功能
+
+- `LeetCode: 调试当前题目`（含 `@lc` 标记的 Java 文件里按 **F5**）：编译当前题解，起一个本地 JVM，把 VSCode 的 Java 调试器 attach 上去，**断点直接打在你正在编辑的文件里**。
+- `LeetCode: 运行当前题目`（**Ctrl+F5**）：只跑一遍，输出「实际结果 / 期望结果 / 是否通过 / 用时」。
+- `LeetCode: 选择 / 输入测试用例`：多组示例之间切换；解析不出来时可以粘贴用例。
+- `LeetCode: 初始化调试环境`：检查 `showCommentDescription`、JDK、Java 调试器。
+
+## 前置条件
+
+1. JDK（`javac` 必须可用，JRE 不行）。
+2. 一个 Java 调试器（二选一，推荐第一个）：
+   - **Extension Pack for Java**（`vscjava.vscode-java-pack`，调试器类型 `java`）
+   - Java Platform Extension for Visual Studio Code（`oracle.oracle-java`，类型 `jdk`）
+3. LeetCode 插件（`LeetCode.vscode-leetcode`）。
+
+## 推荐设置
+
+```jsonc
+{
+  // 让 LeetCode 插件把题目描述（含示例输入/输出）写进题解文件，
+  // 扩展才能离线解析出测试用例
+  "leetcode.showCommentDescription": true
+}
+```
+
+执行一次 `LeetCode: 初始化调试环境` 可以帮你打开它（重新拉题后生效）。
+
+## 用法
+
+1. 用 LeetCode 插件拉一道题，例如 `1.two-sum.java`，写好题解。
+2. 光标停在该文件里，按 `F5`。
+3. 断点命中，开始调试。
+
+运行结果会打印在「LeetCode 调试」输出面板里：
+
+```
+▶ 1.two-sum.java（示例 1）
+▶ 输入：nums = [2,7,11,15], target = 9
+▶ 输出：[0,1]
+▶ 期望：[0,1]  ✅ 通过
+▶ 用时：0.043 ms
+```
+
+## 它到底做了什么
+
+```
+1.two-sum.java ──(解析签名/示例)──► 生成 .lcdebug/1.two-sum/__LcRunner.java
+                                  │
+                                  ├─ javac -g -encoding UTF-8 -d out 1.two-sum.java __LcRunner.java
+                                  │
+                                  └─ java -agentlib:jdwp=... -cp out __LcRunner
+                                              │
+                                              └─ VSCode 调试器 attach（sourcePaths 指向题目目录）
+```
+
+三个关键点：
+
+1. LeetCode 的 Java 模板是 `class Solution`（没有 `public`），所以 **javac 允许它放在 `1.two-sum.java` 这种文件名里**——不需要改名、复制或搬代码。
+2. 编译产物的 `SourceFile` 属性就是原文件名，所以调试器能把断点绑回你正在编辑的那份文件。
+3. 编译、classpath、编码都由扩展控制，不依赖 Java 语言服务器理解你的工程。
+
+产物全部在 `.lcdebug/` 下（建议加进 `.gitignore`），删掉即恢复原样：
+
+```
+.lcdebug/
+├── gen/                 # 每次运行前重写的驱动源码（__LcRunner.java / __Lc.java / ListNode.java …）
+└── 1.two-sum/out/       # 这道题的 .class
+```
+
+如果 Java 语言服务器因为 `.lcdebug` 里的源码报「重复类」之类的噪音，把生成目录排除掉：
+
+```jsonc
+{ "java.import.exclusions": ["**/.lcdebug/**"] }
+```
+
+## 支持的题型
+
+| 类型 | 说明 |
+| --- | --- |
+| `int`/`long`/`double`/`boolean`/`char`/`String` | ✅ |
+| `int[]`、`int[][]`、`char[]`、`char[][]`、`String[]` | ✅ |
+| `List<Integer>`、`List<String>`、`List<List<Integer>>` | ✅ |
+| `ListNode`、`TreeNode` | ✅ 用户没解注释定义时自动补一份 |
+| 设计题（`class MyStack` + 操作序列） | ✅ |
+| `void` 就地修改（如 `removeDuplicates`） | 打印第一个参数 |
+| `Node`（图 / 随机指针链表） | ❌ 暂不支持 |
+
+## 配置项
+
+| 配置 | 默认 | 说明 |
+| --- | --- | --- |
+| `leetcodeJavaDebug.javaPath` / `javacPath` | 空 | 留空则用 `JAVA_HOME` 或 PATH |
+| `leetcodeJavaDebug.debuggerType` | `auto` | `auto` / `java` / `jdk` |
+| `leetcodeJavaDebug.compileMode` | `inplace` | `inplace` 编译原文件；`copy` 复制成 `类名.java` 再编译 |
+| `leetcodeJavaDebug.vmArgs` | 空 | 附加 JVM 参数，如 `-Xmx512m` |
+| `leetcodeJavaDebug.workDirName` | `.lcdebug` | 生成物目录 |
+| `leetcodeJavaDebug.compareExpected` | `true` | 与题目里的「输出」比对 |
+
+## 常见问题
+
+**断点变灰 / 不命中？**
+先确认装的是 `vscjava.vscode-java-debug`。如果仍然不命中，把 `leetcodeJavaDebug.compileMode` 改成 `copy` 再试——此时调试的是 `.lcdebug/` 下的副本，断点要打在那份文件上。若确认是文件名问题，也欢迎反馈。
+
+**提示「没能从题目描述里解析出测试用例」？**
+打开 `leetcode.showCommentDescription`，重新拉一次题目；或者用 `LeetCode: 选择 / 输入测试用例` 粘贴示例。
+
+**编译报 `class X is public, should be declared in a file named X.java`？**
+把 `public class Solution` 改成 `class Solution`（LeetCode 模板本来就没有 `public`）。扩展也会自动复制一份合法文件名的副本兜底。
+
+**macOS 上 F5 没反应？**
+确认光标在含 `@lc` 标记的 Java 文件里（F5 只对这类文件生效，不影响其它 Java 工程）。
+
+## 开发
+
+```bash
+npm install
+npm run compile     # tsc
+npm test            # 单测 + javac/java 端到端 + jdb 断点验证
+npm run package     # 打包 vsix
+```
+
+调试扩展本身：用 VSCode 打开本目录，按 F5（Extension Development Host）。
