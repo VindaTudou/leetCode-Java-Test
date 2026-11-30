@@ -16,8 +16,10 @@
 
 写代码前先验证了三条关键事实（都已本机实测）：
 
-1. **LeetCode 的 Java 模板是 `class Solution`，不是 `public class Solution`。**
-   所以 `javac` **允许**它放在 `1.two-sum.java` 这种文件名里（只有 `public` 类才要求文件名与类名一致）。
+1. ~~LeetCode 的 Java 模板是 `class Solution`，`javac` 允许它放在 `1.two-sum.java` 里。~~
+   **已由实测推翻**：`javac` 确实能编，但 **JDT（Java 语言服务器）拒绝非法标识符文件名**——redhat.java 直接报
+   `'1.two-sum' is not a valid Java identifier`，断点请求根本到不了 JVM。
+   结论：必须把题解整理成 `1.two-sum/Solution.java`（每题一个目录）。
 2. **就地编译后，class 文件里的 `SourceFile` 属性就是原文件名 `1.two-sum.java`。**
    调试器靠 `SourceFile` + 源码根目录定位源码，因此把题目所在目录作为 `sourcePaths`，**用户在原始文件里打的断点能直接命中**——不需要复制文件、不需要改文件名、不需要移动代码。
 3. **JDWP 是标准协议。** 我们完全自己 `spawn java -agentlib:jdwp=...`，再让 VSCode 的 Java 调试器 `attach` 上去。这样编译、classpath、编码、JVM 参数全部由我们掌控，不依赖 Java 语言服务器对项目的理解。
@@ -28,7 +30,7 @@
 
 ### 3.1 用户流程（3 步）
 
-1. 用 LeetCode 插件把题目拉到本地（`1.two-sum.java`），正常写题解。
+1. 用 LeetCode 插件把题目拉到本地（新格式 `1.two-sum/Solution.java`；老文件一键整理），正常写题解。
 2. 在编辑器里按 `F5`（或命令面板 `LeetCode: 调试当前题目`）。
 3. 命中断点，开始单步 / 看变量。控制台里同时给出「你的输出 vs 示例期望输出」。
 
@@ -154,7 +156,7 @@
 
 | 风险 | 影响 | 对策 |
 | --- | --- | --- |
-| 断点绑定依赖 JDT 能解析 `1.two-sum.java` 这种非法文件名（**尚未实测**） | 断点变灰、不命中 | 主路径用 `javac -g` + attach + `sourcePaths` 实测；不通时退路是把题解复制成 `Solution.java` 放进临时目录编译，断点落在副本上并明确提示 |
+| ~~断点绑定依赖 JDT 能解析非法文件名~~ **已实测：JDT 拒绝** | 断点变灰、不命中 | 已解决：扩展提供「整理成 `1.two-sum/Solution.java`」命令（F5 时也会弹窗询问），并写入 `leetcode.filePath` 让后续拉题直接用合法文件名 |
 | Oracle `jdk` 调试器没有 `sourcePaths`，源码定位依赖它自己的项目模型 | attach 成功但断点不绑定 | 主路径只用 Red Hat `java`（`vscjava.vscode-java-debug`）；`jdk` 仅在用户强制指定时尝试，失败降级为「运行模式」 |
 | `java` 调试器 launch 模式默认 `forceBuildBeforeLaunch: true`，纯文件夹会触发构建失败 | 启动报错 | 我们走 attach 模式，不触发构建；若将来加 launch 兜底，需提示关掉该设置 |
 | 用户写成 `public class Solution` | javac 报文件名不匹配 | 捕获该错误，自动复制成 `.lcdebug/.../Solution.java` 编译，并提示断点会绑定到副本 |

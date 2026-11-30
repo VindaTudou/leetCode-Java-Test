@@ -9,7 +9,8 @@
 - `LeetCode: 调试当前题目`（含 `@lc` 标记的 Java 文件里按 **F5**）：编译当前题解，起一个本地 JVM，把 VSCode 的 Java 调试器 attach 上去，**断点直接打在你正在编辑的文件里**。
 - `LeetCode: 运行当前题目`（**Ctrl+F5**）：只跑一遍，输出「实际结果 / 期望结果 / 是否通过 / 用时」。
 - `LeetCode: 选择 / 输入测试用例`：多组示例之间切换；解析不出来时可以粘贴用例。
-- `LeetCode: 初始化调试环境`：检查 `showCommentDescription`、JDK、Java 调试器。
+- `LeetCode: 整理题目为可调试的目录结构`：把 `1.two-sum.java` 批量整理成 `1.two-sum/Solution.java`（原因见下）。
+- `LeetCode: 初始化调试环境`：检查 `showCommentDescription`、JDK、Java 调试器，并写好上面的文件命名设置。
 
 ## 前置条件
 
@@ -25,7 +26,12 @@
 {
   // 让 LeetCode 插件把题目描述（含示例输入/输出）写进题解文件，
   // 扩展才能离线解析出测试用例
-  "leetcode.showCommentDescription": true
+  "leetcode.showCommentDescription": true,
+
+  // 每题一个目录 + Solution.java：Java 语言服务器只认合法文件名
+  "leetcode.filePath": {
+    "java": { "folder": "${id}.${kebab-case-name}", "filename": "Solution.${ext}" }
+  }
 }
 ```
 
@@ -33,9 +39,11 @@
 
 ## 用法
 
-1. 用 LeetCode 插件拉一道题，例如 `1.two-sum.java`，写好题解。
-2. 光标停在该文件里，按 `F5`。
+1. 用 LeetCode 插件拉一道题，写好题解。
+2. 光标停在该文件里，按 `F5`。若是老格式的文件名（`1.two-sum.java`），扩展会弹窗问要不要整理成 `1.two-sum/Solution.java`——选「整理并继续」。
 3. 断点命中，开始调试。
+
+> 已经有的一堆 `1.xxx.java` 可以一次性收拾：命令面板执行 `LeetCode: 整理题目为可调试的目录结构`，选「整理这个目录下的全部」。
 
 运行结果会打印在「LeetCode 调试」输出面板里：
 
@@ -61,9 +69,9 @@
 
 三个关键点：
 
-1. LeetCode 的 Java 模板是 `class Solution`（没有 `public`），所以 **javac 允许它放在 `1.two-sum.java` 这种文件名里**——不需要改名、复制或搬代码。
-2. 编译产物的 `SourceFile` 属性就是原文件名，所以调试器能把断点绑回你正在编辑的那份文件。
-3. 编译、classpath、编码都由扩展控制，不依赖 Java 语言服务器理解你的工程。
+1. **文件名必须是合法的 Java 标识符**。LeetCode 插件默认给 `1.two-sum.java`，`javac` 能编（模板是 `class Solution`，没有 `public`），但 **Java 语言服务器（JDT）会直接拒绝**：`'1.two-sum' is not a valid Java identifier`，断点永远是灰的。所以扩展把题目整理成 `1.two-sum/Solution.java`。
+2. 编译的是**你手上那个文件**（`javac -g -d .lcdebug/<题>/out Solution.java`），class 里的 `SourceFile` 就是 `Solution.java`，断点自然绑得回来。
+3. 编译、classpath、编码都由扩展控制，不依赖语言服务器理解你的工程；调试走标准 JDWP attach，不插桩、不改你的代码。
 
 产物全部在 `.lcdebug/` 下（建议加进 `.gitignore`），删掉即恢复原样：
 
@@ -112,6 +120,9 @@
 
 **编译报 `class X is public, should be declared in a file named X.java`？**
 把 `public class Solution` 改成 `class Solution`（LeetCode 模板本来就没有 `public`）。扩展也会自动复制一份合法文件名的副本兜底。
+
+**为什么非要改成 `Solution.java`？**
+Java 语言服务器（redhat.java / vscode-java-debug 背后的 JDT）只接受合法 Java 标识符作为文件名。`1.two-sum.java` 会让它解析失败，断点请求根本到不了 JVM。javac 本身不在乎，但调试必须过语言服务器这一关——这就是市面上那些「能跑不能调」的插件踩过的坑。
 
 **macOS 上 F5 没反应？**
 确认光标在含 `@lc` 标记的 Java 文件里（F5 只对这类文件生效，不影响其它 Java 工程）。

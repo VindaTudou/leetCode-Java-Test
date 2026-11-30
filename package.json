@@ -40,6 +40,11 @@
         "category": "LeetCode"
       },
       {
+        "command": "lcJavaDebug.migrate",
+        "title": "整理题目为可调试的目录结构",
+        "category": "LeetCode"
+      },
+      {
         "command": "lcJavaDebug.showGenerated",
         "title": "查看生成的 Runner",
         "category": "LeetCode"
@@ -73,6 +78,11 @@
           "command": "lcJavaDebug.run",
           "when": "lcJavaDebug.isProblemFile",
           "group": "lcJavaDebug@2"
+        },
+        {
+          "command": "lcJavaDebug.migrate",
+          "when": "lcJavaDebug.isProblemFile",
+          "group": "lcJavaDebug@3"
         }
       ]
     },

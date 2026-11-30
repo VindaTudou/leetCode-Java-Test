@@ -32,9 +32,17 @@ export interface PrepareOptions {
   manualInput?: string;
 }
 
-export function problemKey(fsPath: string): string {
-  const base = path.basename(fsPath, path.extname(fsPath));
-  return base.replace(/[^\w.\-\u4e00-\u9fa5]/g, '_');
+/** 生成产物目录名：用相对工作区的路径，避免多个题都叫 Solution.java 时撞车。 */
+export function problemKey(fsPath: string, workRoot?: string): string {
+  let rel = path.basename(fsPath, path.extname(fsPath));
+  if (workRoot) {
+    const root = path.dirname(workRoot);
+    const relative = path.relative(root, fsPath);
+    if (relative && !relative.startsWith('..')) {
+      rel = relative.replace(/\.java$/, '');
+    }
+  }
+  return rel.replace(/[\\/]/g, '__').replace(/[^\w.\-\u4e00-\u9fa5_]/g, '_');
 }
 
 export function prepareProblem(fsPath: string, raw: string, options: PrepareOptions): PreparedProblem {
@@ -82,7 +90,7 @@ export function prepareProblem(fsPath: string, raw: string, options: PrepareOpti
     definesTreeNode: skeleton.definesTreeNode,
   });
 
-  const workDir = path.join(options.workRoot, problemKey(fsPath));
+  const workDir = path.join(options.workRoot, problemKey(fsPath, options.workRoot));
   return {
     problem,
     skeleton,
