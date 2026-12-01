@@ -95,7 +95,7 @@
 | `int`/`long`/`double`/`boolean`/`char`/`String` | ✅ |
 | `int[]`、`int[][]`、`char[]`、`char[][]`、`String[]` | ✅ |
 | `List<Integer>`、`List<String>`、`List<List<Integer>>` | ✅ |
-| `ListNode`、`TreeNode` | ✅ 用户没解注释定义时自动补一份 |
+| `ListNode`、`TreeNode` | ✅ 用户没解注释定义时自动补一份，并带 `toString()`，变量面板直接显示 `[1,2,3]` |
 | 设计题（`class MyStack` + 操作序列） | ✅ |
 | `void` 就地修改（如 `removeDuplicates`） | 打印第一个参数 |
 | `Node`（图 / 随机指针链表） | ❌ 暂不支持 |

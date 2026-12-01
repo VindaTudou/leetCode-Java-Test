@@ -79,6 +79,17 @@ test('54.螺旋矩阵：二维数组参数', () => {
   ]);
 });
 
+test('二叉树：自动补 TreeNode 并翻转', () => {
+  const raw = readFixture('226.invert-binary-tree.java');
+  const prepared = prepareProblem(path.join(fixtureDir, '226.invert-binary-tree.java'), raw, { workRoot: tempRoot() });
+  assert.equal(prepared.skeleton.mainClass.methods[0].params[0].type, 'TreeNode');
+  assert.equal(prepared.generated.needsTree, true);
+  const treeSupport = prepared.generated.supportFiles.find((f) => f.fileName === 'TreeNode.java');
+  assert.ok(treeSupport, '应当生成 TreeNode.java');
+  assert.match(treeSupport.content, /toString\(\)/, 'TreeNode 需要 toString 便于调试');
+  assert.deepEqual(prepared.cases[0].args, [[4, 2, 7, 1, 3, 6, 9]]);
+});
+
 test('compareOutput：数值与格式容错', () => {
   assert.equal(compareOutput('[0,1]', '[0, 1]'), 'match');
   assert.equal(compareOutput('1.0', '1.00000'), 'match');
@@ -92,6 +103,7 @@ const e2eCases: Array<{ fixture: string; expected: string }> = [
   { fixture: '206.reverse-linked-list.java', expected: '[5,4,3,2,1]' },
   { fixture: '225.implement-stack-using-queues.java', expected: '[null,null,null,2,2,false]' },
   { fixture: '54.spiral-matrix.java', expected: '[1,2,3,6,9,8,7,4,5]' },
+  { fixture: '226.invert-binary-tree.java', expected: '[4,7,2,9,6,3,1]' },
 ];
 
 for (const item of e2eCases) {

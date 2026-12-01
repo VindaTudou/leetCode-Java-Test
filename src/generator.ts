@@ -201,6 +201,7 @@ function usesType(skeleton: Skeleton, typeName: string): boolean {
 }
 
 const LIST_NODE_SOURCE = `// 由 LeetCode Java Debugger 生成：用户文件里没有 ListNode 定义时补齐。
+// toString() 让调试器的变量面板/内联提示直接显示 [1,2,3]，而不是 ListNode@1a2b3c。
 class ListNode {
     int val;
     ListNode next;
@@ -216,10 +217,32 @@ class ListNode {
         this.val = val;
         this.next = next;
     }
+
+    @Override
+    public String toString() {
+        StringBuilder sb = new StringBuilder("[");
+        ListNode cur = this;
+        int guard = 0;
+        while (cur != null) {
+            if (guard++ > 200) {
+                sb.append(",...");
+                break;
+            }
+            if (sb.length() > 1) {
+                sb.append(",");
+            }
+            sb.append(cur.val);
+            cur = cur.next;
+        }
+        return sb.append("]").toString();
+    }
 }
 `;
 
 const TREE_NODE_SOURCE = `// 由 LeetCode Java Debugger 生成：用户文件里没有 TreeNode 定义时补齐。
+// toString() 让调试器的变量面板/内联提示直接显示 [4,2,7,1,3,6,9]。
+import java.util.*;
+
 class TreeNode {
     int val;
     TreeNode left;
@@ -236,6 +259,36 @@ class TreeNode {
         this.val = val;
         this.left = left;
         this.right = right;
+    }
+
+    @Override
+    public String toString() {
+        List<String> out = new ArrayList<String>();
+        java.util.LinkedList<TreeNode> queue = new java.util.LinkedList<TreeNode>();
+        queue.add(this);
+        int guard = 0;
+        while (!queue.isEmpty() && guard++ < 5000) {
+            TreeNode node = queue.poll();
+            if (node == null) {
+                out.add("null");
+                continue;
+            }
+            out.add(String.valueOf(node.val));
+            queue.add(node.left);
+            queue.add(node.right);
+        }
+        int end = out.size();
+        while (end > 0 && "null".equals(out.get(end - 1))) {
+            end--;
+        }
+        StringBuilder sb = new StringBuilder("[");
+        for (int i = 0; i < end; i++) {
+            if (i > 0) {
+                sb.append(",");
+            }
+            sb.append(out.get(i));
+        }
+        return sb.append("]").toString();
     }
 }
 `;
@@ -358,7 +411,7 @@ function helperSource(opts: { list: boolean; tree: boolean }): string {
             return "[]";
         }
         List<String> out = new ArrayList<>();
-        java.util.ArrayDeque<TreeNode> queue = new java.util.ArrayDeque<>();
+        java.util.LinkedList<TreeNode> queue = new java.util.LinkedList<>();
         queue.add(root);
         while (!queue.isEmpty()) {
             TreeNode node = queue.poll();
