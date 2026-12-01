@@ -137,6 +137,11 @@
           ],
           "default": "inplace",
           "description": "inplace：直接编译你打开的文件（断点打在原文件上）；copy：先复制成 类名.java 再编译（原文件名不合法或断点绑不上时的退路）。"
+        },
+        "leetcodeJavaDebug.isolateBreakpoints": {
+          "type": "boolean",
+          "default": true,
+          "description": "调试时临时隐藏其它文件的断点（多道题的 class Solution 同名，别的题的断点会绑到当前题上），会话结束后自动恢复。"
         }
       }
     }

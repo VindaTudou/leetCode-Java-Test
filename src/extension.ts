@@ -27,6 +27,8 @@ let outputChannel: vscode.OutputChannel;
 let logFilePath: string | undefined;
 let statusBarItem: vscode.StatusBarItem | undefined;
 let preferredEditor: vscode.TextEditor | undefined;
+/** 调试期间临时摘掉的其它文件断点，会话结束后恢复 */
+let hiddenBreakpoints: vscode.Breakpoint[] = [];
 let activeJvm: import('child_process').ChildProcess | undefined;
 let lastPrepared: PreparedProblem | undefined;
 
@@ -107,6 +109,7 @@ class LcCodeLensProvider implements vscode.CodeLensProvider {
 
 export function deactivate(): void {
   killJvm();
+  restoreBreakpoints();
 }
 
 /** 同时写输出面板和文件，方便事后排查（面板内容不会被 VSCode 持久化）。 */
@@ -120,6 +123,35 @@ function log(line: string): void {
   } catch {
     /* 日志写失败不影响主流程 */
   }
+}
+
+/**
+ * 只保留当前文件的断点。
+ * 多个题目都叫 class Solution（默认包），JDT 无法区分，别的题上残留的断点
+ * 会绑到当前这道题的 Solution 上，表现为「调试 two-sum 却跳到 reverse 的文件」。
+ */
+function isolateBreakpoints(currentFile: string): number {
+  if (!vscode.workspace.getConfiguration('leetcodeJavaDebug').get<boolean>('isolateBreakpoints', true)) {
+    return 0;
+  }
+  restoreBreakpoints();
+  const others = vscode.debug.breakpoints.filter(
+    (bp) => bp instanceof vscode.SourceBreakpoint && bp.location.uri.fsPath !== currentFile,
+  );
+  if (others.length > 0) {
+    hiddenBreakpoints = others;
+    vscode.debug.removeBreakpoints(others);
+  }
+  return others.length;
+}
+
+function restoreBreakpoints(): void {
+  if (hiddenBreakpoints.length === 0) {
+    return;
+  }
+  const pending = hiddenBreakpoints;
+  hiddenBreakpoints = [];
+  vscode.debug.addBreakpoints(pending);
 }
 
 function killJvm(): void {
@@ -431,6 +463,10 @@ async function runWithDebugger(prepared: PreparedProblem): Promise<void> {
     return;
   }
 
+  const isolated = isolateBreakpoints(prepared.problem.fsPath);
+  if (isolated > 0) {
+    log(`▶ 已临时隐藏其它文件的 ${isolated} 个断点（多道题的 Solution 同名会互相干扰），会话结束后恢复`);
+  }
   const vm = await startDebugJvm(cfg.toolchain, prepared.outDir, MAIN_CLASS, cfg.vmArgs);
   activeJvm = vm.child;
   let exited = false;
@@ -448,6 +484,7 @@ async function runWithDebugger(prepared: PreparedProblem): Promise<void> {
     }
   } catch (error) {
     killJvm();
+    restoreBreakpoints();
     void vscode.window.showErrorMessage(`无法启动调试 JVM：${String(error)}`);
     return;
   }
@@ -464,6 +501,7 @@ async function runWithDebugger(prepared: PreparedProblem): Promise<void> {
   const attach = await attachDebugger(folder, config, 20000);
   if (!attach.ok) {
     killJvm();
+    restoreBreakpoints();
     void vscode.window
       .showErrorMessage(`${attach.error ?? 'attach 失败'}（调试器：${info.label}）`, '先直接运行', '查看输出')
       .then((choice) => {
@@ -487,6 +525,7 @@ async function runWithDebugger(prepared: PreparedProblem): Promise<void> {
     disposable.dispose();
     const text = vm.output();
     killJvm();
+    restoreBreakpoints();
     report(prepared, text, '', 0);
   });
 }

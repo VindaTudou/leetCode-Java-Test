@@ -129,6 +129,9 @@
 **为什么非要改成 `Solution.java`？**
 Java 语言服务器（redhat.java / vscode-java-debug 背后的 JDT）只接受合法 Java 标识符作为文件名。`1.two-sum.java` 会让它解析失败，断点请求根本到不了 JVM。javac 本身不在乎，但调试必须过语言服务器这一关——这就是市面上那些「能跑不能调」的插件踩过的坑。
 
+**调试 A 题却跳到 B 题的文件？**
+因为每道题都叫 `class Solution`（默认包），别的题上残留的断点会被绑到当前这道题的同名类上。调试时扩展会**临时隐藏其它文件的断点**，会话结束后自动恢复；不想这样可以把 `leetcodeJavaDebug.isolateBreakpoints` 关掉。
+
 **macOS 上 F5 没反应？**
 确认光标在含 `@lc` 标记的 Java 文件里（F5 只对这类文件生效，不影响其它 Java 工程）。
 
