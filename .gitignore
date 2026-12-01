@@ -4,3 +4,4 @@ out/
 *.vsix
 .lcdebug/
 .DS_Store
+.vscode-test/

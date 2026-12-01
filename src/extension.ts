@@ -423,7 +423,9 @@ async function prepare(
   }
   lastPrepared = prepared;
 
+  log(`▶ javac ${path.basename(prepared.compileSource)} + 生成的 Runner（${cfg.toolchain.javac}）`);
   let compiled = await compileJava(cfg.toolchain, sourcesFor(prepared), prepared.outDir);
+  log(`▶ javac 退出码 ${compiled.code}`);
   if (compiled.code !== 0) {
     const symbols = missingUtilSymbols(compiled.stderr);
     if (symbols.length > 0 && (await addUtilImport(editor))) {
@@ -510,6 +512,7 @@ async function runWithoutDebugger(prepared: PreparedProblem): Promise<void> {
 async function runWithDebugger(prepared: PreparedProblem): Promise<void> {
   const cfg = readConfiguration();
   const info = detectDebugger(cfg.debuggerPreference);
+  log(`▶ 调试器探测结果：${info ? info.label : '未找到'}`);
   if (!info) {
     void vscode.window
       .showErrorMessage(describeMissingDebugger(), '安装 Java 扩展包', '先直接运行')
@@ -527,7 +530,9 @@ async function runWithDebugger(prepared: PreparedProblem): Promise<void> {
   if (isolated > 0) {
     log(`▶ 已临时隐藏其它文件的 ${isolated} 个断点（多道题的 Solution 同名会互相干扰），会话结束后恢复`);
   }
+  log(`▶ 启动调试 JVM：${cfg.toolchain.java} -cp ${prepared.outDir} ${prepared.mainClass}`);
   const vm = await startDebugJvm(cfg.toolchain, prepared.outDir, prepared.mainClass, cfg.vmArgs);
+  log(`▶ JVM pid=${vm.child.pid}，JDWP 端口 ${vm.port}，等待监听…`);
   activeJvm = vm.child;
   let exited = false;
   vm.child.once('exit', () => {
@@ -542,7 +547,9 @@ async function runWithDebugger(prepared: PreparedProblem): Promise<void> {
     if (winner === 'exit' || exited) {
       throw new Error(`JVM 启动后立即退出：\n${vm.output()}`);
     }
+    log('▶ JDWP 已就绪');
   } catch (error) {
+    log(`▶ 启动调试 JVM 失败：${String(error)}`);
     killJvm();
     restoreBreakpoints();
     void vscode.window.showErrorMessage(`无法启动调试 JVM：${String(error)}`);

@@ -140,9 +140,13 @@ Java 语言服务器（redhat.java / vscode-java-debug 背后的 JDT）只接受
 
 ```bash
 npm install
-npm run compile     # tsc
-npm test            # 单测 + javac/java 端到端 + jdb 断点验证
-npm run package     # 打包 vsix
+npm run compile              # tsc
+npm test                     # 单测 + javac/java 端到端 + jdb 断点验证
+node scripts/sweep.js <目录>  # 批量跑目录里的真实题解（解析/编译/运行/比对）
+bash scripts/e2e-vscode.sh   # 真实 VSCode 里自动下断点、启动调试、读调用栈
+npm run package              # 打包 vsix
 ```
+
+真机测试结果（3/104/155 三道真题，含断点命中）见 [docs/TEST-REPORT.md](docs/TEST-REPORT.md)。
 
 调试扩展本身：用 VSCode 打开本目录，按 F5（Extension Development Host）。

@@ -79,7 +79,7 @@ export function prepareProblem(fsPath: string, raw: string, options: PrepareOpti
   }
   if (cases.length === 0) {
     throw new PrepareError(
-      '没能从题目描述里解析出测试用例。请开启 LeetCode 插件的 leetcode.showCommentDescription，或手动输入用例。',
+      '没能从题目描述里解析出测试用例：这个文件可能是旧版本生成的，没有题目描述注释。用 LeetCode 插件重新打开一次这道题（会自动写入描述），或者手动输入用例。',
     );
   }
   const index = Math.min(Math.max(options.caseIndex ?? 0, 0), cases.length - 1);

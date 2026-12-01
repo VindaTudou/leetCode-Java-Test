@@ -108,6 +108,10 @@ export async function startDebugJvm(
     };
     child.stdout?.on('data', check);
     child.stderr?.on('data', check);
+    child.once('error', (error) => {
+      clearTimeout(timer);
+      reject(new Error(`无法启动 java（${tc.java}）：${String(error)}`));
+    });
     child.once('exit', (code) => {
       clearTimeout(timer);
       reject(new Error(`JVM 启动失败（退出码 ${code}）：\n${buffer}`));
@@ -160,9 +164,17 @@ export function waitForPort(port: number, timeoutMs: number): Promise<void> {
   });
 }
 
-function execFile(cmd: string, args: string[]): Promise<ExecResult> {
+function execFile(cmd: string, args: string[], timeoutMs = 60000): Promise<ExecResult> {
   return new Promise((resolve) => {
     const child = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    const timer = setTimeout(() => {
+      try {
+        child.kill('SIGKILL');
+      } catch {
+        /* ignore */
+      }
+      resolve({ code: -1, stdout: '', stderr: `命令超时（${timeoutMs}ms）：${cmd}` });
+    }, timeoutMs);
     let stdout = '';
     let stderr = '';
     child.stdout?.on('data', (d) => {
@@ -172,9 +184,11 @@ function execFile(cmd: string, args: string[]): Promise<ExecResult> {
       stderr += String(d);
     });
     child.on('error', (error) => {
+      clearTimeout(timer);
       resolve({ code: -1, stdout, stderr: `${stderr}${String(error)}` });
     });
     child.on('close', (code) => {
+      clearTimeout(timer);
       resolve({ code: code ?? -1, stdout, stderr });
     });
   });
