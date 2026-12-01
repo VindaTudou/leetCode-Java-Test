@@ -32,7 +32,11 @@
   // 每题一个目录 + Solution.java：Java 语言服务器只认合法文件名
   "leetcode.filePath": {
     "java": { "folder": "${id}.${kebab-case-name}", "filename": "Solution.${ext}" }
-  }
+  },
+
+  // 让变量面板自动展开「懒加载」变量：否则 ListNode 会先显示成 ListNode@1a2b，
+  // 要展开/悬停一次才变成 [1,2,3]
+  "debug.autoExpandLazyVariables": true
 }
 ```
 
@@ -82,10 +86,10 @@
 └── 1.two-sum/out/       # 这道题的 .class
 ```
 
-如果 Java 语言服务器因为 `.lcdebug` 里的源码报「重复类」之类的噪音，把生成目录排除掉：
+注意**不要**把 `.lcdebug` 整个排除掉——`ListNode` / `TreeNode` 就定义在里面，排除后语言服务器会解析不到、满屏红波浪线（不影响调试，但很难看）。最多只排除编译产物：
 
 ```jsonc
-{ "java.import.exclusions": ["**/.lcdebug/**"] }
+{ "java.import.exclusions": ["**/.lcdebug/**/out/**"] }
 ```
 
 ## 支持的题型

@@ -727,6 +727,15 @@ async function setup(): Promise<void> {
     steps.push('leetcode.showCommentDescription 已开启。');
   }
 
+  const debugCfg = vscode.workspace.getConfiguration('debug');
+  if (debugCfg.get<boolean>('autoExpandLazyVariables') !== true) {
+    const target = vscode.workspace.workspaceFolders?.length
+      ? vscode.ConfigurationTarget.Workspace
+      : vscode.ConfigurationTarget.Global;
+    await debugCfg.update('autoExpandLazyVariables', true, target);
+    steps.push('已开启 debug.autoExpandLazyVariables（变量面板会自动展开 ListNode/TreeNode 的内容）。');
+  }
+
   const toolchain = checkToolchain(readConfiguration().toolchain);
   steps.push(toolchain.ok ? `JDK 可用：${toolchain.javaVersion ?? ''}` : `JDK 不可用：${toolchain.error}`);
 
