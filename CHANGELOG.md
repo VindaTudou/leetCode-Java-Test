@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.2
+
+- 新增扩展图标（`assets/icon.png`），补 `repository` / `homepage` / `bugs` 元数据，为上架做准备
+- 新增 [docs/PUBLISHING.md](docs/PUBLISHING.md)：发布到 Marketplace 的完整步骤与检查清单
+- 清理死代码（未使用的 `waitForPort`、`describeMethod`、`isListLike`、`zeroLiteral`）
+- README 补充「题解生成位置」和发布说明
+
 ## 0.3.1
 
 - 修复：`leetcode.filePath` 是 application 级设置，之前写到工作区设置会失败，导致插件继续按 `4.xxx.java` 生成、调试时才搬家

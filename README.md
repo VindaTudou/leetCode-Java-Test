@@ -40,7 +40,7 @@
    - Java Platform Extension for Visual Studio Code（`oracle.oracle-java`，类型 `jdk`）
 3. LeetCode 插件（`LeetCode.vscode-leetcode`）。
 
-## 推荐设置
+## 推荐设置（扩展会自动写入，一般不用手动改）
 
 ```jsonc
 {
@@ -49,7 +49,8 @@
   "leetcode.showCommentDescription": true,
 
   // 每题一个 package 目录 + Solution.java：
-  // Java 语言服务器只认合法文件名，而且多道题的 class Solution 同名会互相干扰
+  // Java 语言服务器只认合法文件名，而且多道题的 class Solution 同名会互相干扰。
+  // 注意这个设置是 application 级，只能写进「用户设置」。
   "leetcode.filePath": {
     "java": { "folder": "p${id}", "filename": "Solution.${ext}" }
   },
@@ -60,7 +61,8 @@
 }
 ```
 
-执行一次 `LeetCode: 初始化调试环境` 可以帮你打开它（重新拉题后生效）。
+扩展**激活时**就会把 `leetcode.filePath` 写进你的用户设置，所以之后拉的题直接落在 `p4/Solution.java`，
+调试时不会再新建目录或搬文件。（老文件第一次调试仍会整理一次。）
 
 ## 用法
 
@@ -189,6 +191,11 @@ npm run package              # 打包 vsix
 真机测试结果（3/104/155 三道真题，含断点命中）见 [docs/TEST-REPORT.md](docs/TEST-REPORT.md)。
 
 调试扩展本身：用 VSCode 打开本目录，按 F5（Extension Development Host）。
+
+## 发布
+
+- 自用/分发：`npm run package` 得到 `.vsix`，或直接下 GitHub Release 里的附件
+- 上架 Marketplace：见 [docs/PUBLISHING.md](docs/PUBLISHING.md)
 
 ## License
 

@@ -2,7 +2,7 @@
   "name": "leetcode-java-debugger",
   "displayName": "LeetCode Java Debugger",
   "description": "在本地调试 VSCode LeetCode 插件生成的 Java 题解：断点、单步、看变量。",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "publisher": "fangtudou",
   "license": "MIT",
   "engines": {
@@ -166,7 +166,8 @@
     "watch": "tsc -p . -w",
     "test": "npm run compile && node --test out/test/",
     "e2e": "bash scripts/e2e.sh",
-    "package": "npx --yes @vscode/vsce package --no-dependencies"
+    "package": "npx --yes @vscode/vsce package --no-dependencies",
+    "publish": "npx --yes @vscode/vsce publish --no-dependencies"
   },
   "devDependencies": {
     "@types/node": "^20.11.0",
@@ -181,5 +182,6 @@
   "bugs": {
     "url": "https://github.com/VindaTudou/leetCode-Java-Test/issues"
   },
-  "homepage": "https://github.com/VindaTudou/leetCode-Java-Test#readme"
+  "homepage": "https://github.com/VindaTudou/leetCode-Java-Test#readme",
+  "icon": "assets/icon.png"
 }

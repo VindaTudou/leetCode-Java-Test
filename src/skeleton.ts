@@ -1,4 +1,4 @@
-import { eraseGenerics, matchBrace, normalizeType, splitTopLevel } from './text';
+import { matchBrace, normalizeType, splitTopLevel } from './text';
 
 export interface Param {
   name: string;
@@ -244,13 +244,4 @@ export function parseParams(text: string): Param[] {
     params.push({ name: m[2], type: normalizeType(m[1]) });
   }
   return params;
-}
-
-/** 判断类是否有泛型方法等无法解析的情况时给出提示用的辅助。 */
-export function describeMethod(m: Method): string {
-  return `${m.ret} ${m.name}(${m.params.map((p) => `${p.type} ${p.name}`).join(', ')})`;
-}
-
-export function isListLike(type: string): boolean {
-  return /^(?:java\.util\.)?(?:List|ArrayList|LinkedList|Collection|Iterable)</.test(eraseGenerics(type));
 }

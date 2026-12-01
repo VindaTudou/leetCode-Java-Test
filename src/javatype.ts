@@ -183,17 +183,3 @@ function escapeChar(c: string): string {
       return c;
   }
 }
-
-/** 输出该类型的零值字面量（用于设计题里的空参数占位）。 */
-export function zeroLiteral(node: TypeNode): string {
-  switch (node.k) {
-    case 'prim':
-      return node.name === 'boolean' ? 'false' : `${node.name === 'long' ? '0L' : node.name === 'double' ? '0.0' : node.name === 'float' ? '0.0f' : '0'}`;
-    case 'string':
-      return '""';
-    case 'char':
-      return "'\\0'";
-    default:
-      return 'null';
-  }
-}

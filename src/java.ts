@@ -139,31 +139,6 @@ export function findFreePort(): Promise<number> {
   });
 }
 
-export function waitForPort(port: number, timeoutMs: number): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  return new Promise((resolve, reject) => {
-    const attempt = (): void => {
-      const socket = net.connect(port, '127.0.0.1');
-      socket.setTimeout(500);
-      socket.once('connect', () => {
-        socket.destroy();
-        resolve();
-      });
-      const retry = (): void => {
-        socket.destroy();
-        if (Date.now() > deadline) {
-          reject(new Error(`等待 JVM 调试端口 ${port} 超时`));
-          return;
-        }
-        setTimeout(attempt, 120);
-      };
-      socket.once('error', retry);
-      socket.once('timeout', retry);
-    };
-    attempt();
-  });
-}
-
 function execFile(cmd: string, args: string[], timeoutMs = 60000): Promise<ExecResult> {
   return new Promise((resolve) => {
     const child = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'] });
