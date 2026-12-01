@@ -2,7 +2,7 @@
   "name": "leetcode-java-debugger",
   "displayName": "LeetCode Java Debugger",
   "description": "在本地调试 VSCode LeetCode 插件生成的 Java 题解：断点、单步、看变量。",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "publisher": "fangtudou",
   "license": "MIT",
   "engines": {

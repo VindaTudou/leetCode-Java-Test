@@ -70,6 +70,7 @@ export function activate(context: vscode.ExtensionContext): void {
   }
   logActivation(context);
   warnIfStaleBuild(context);
+  void ensureWorkspaceGenerateSettings();
 }
 
 /** 在题解文件顶部放三个可点的 CodeLens，避免用户找不到入口。 */
@@ -809,40 +810,38 @@ async function configureLeetCodeFilePath(interactive: boolean): Promise<boolean>
     ...current,
     java: { ...javaCfg, folder: 'p${id}', filename: 'Solution.${ext}' },
   };
-  const target = vscode.workspace.workspaceFolders?.length
-    ? vscode.ConfigurationTarget.Workspace
-    : vscode.ConfigurationTarget.Global;
-  await leetcodeCfg.update('filePath', merged, target);
+  // filePath 是 application 级设置，必须写用户设置
+  await leetcodeCfg.update('filePath', merged, vscode.ConfigurationTarget.Global);
   return true;
 }
 
-/** 让 LeetCode 插件以后直接把题目生成到 p123/Solution.java，并带上题目描述。 */
+/**
+ * 让 LeetCode 插件以后直接把题目生成到 p123/Solution.java。
+ * 注意 `leetcode.filePath` 是 application 级设置，只能写进用户设置，写工作区会失败。
+ */
 async function ensureWorkspaceGenerateSettings(): Promise<void> {
-  if (!vscode.workspace.workspaceFolders?.length) {
-    return;
-  }
   try {
     const leetcode = vscode.workspace.getConfiguration('leetcode');
     const current = (leetcode.get<Record<string, unknown>>('filePath') ?? {}) as Record<string, unknown>;
     const javaCfg = (current.java ?? {}) as Record<string, unknown>;
     let changed = false;
-    if (String(javaCfg.folder ?? '') !== 'p${id}') {
+    if (String(javaCfg.folder ?? '') !== 'p${id}' || String(javaCfg.filename ?? '') !== 'Solution.${ext}') {
       await leetcode.update(
         'filePath',
         { ...current, java: { ...javaCfg, folder: 'p${id}', filename: 'Solution.${ext}' } },
-        vscode.ConfigurationTarget.Workspace,
+        vscode.ConfigurationTarget.Global,
       );
       changed = true;
     }
-    if (leetcode.get<boolean>('showCommentDescription', false) !== true) {
+    if (vscode.workspace.workspaceFolders?.length && leetcode.get<boolean>('showCommentDescription', false) !== true) {
       await leetcode.update('showCommentDescription', true, vscode.ConfigurationTarget.Workspace);
       changed = true;
     }
     if (changed) {
-      log('▶ 已更新工作区设置：leetcode.filePath = p${id}/Solution.${ext}，并开启 showCommentDescription');
+      log('▶ 已设置 leetcode.filePath = p${id}/Solution.${ext}（以后拉题直接生成在可调试的位置）');
     }
-  } catch {
-    /* 设置写不进去不影响调试 */
+  } catch (error) {
+    log(`▶ 更新 LeetCode 插件设置失败：${String(error)}`);
   }
 }
 
