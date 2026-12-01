@@ -12,3 +12,4 @@ scripts/**
 *.vsix
 docs/**
 .DS_Store
+.lcdebug/
