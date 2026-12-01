@@ -27,7 +27,7 @@
 
 复现：`bash scripts/e2e-vscode.sh /tmp/lc-vscode-test`
 
-## 3. 用户工作区扫描（`~/ComputerScience/CODE/LeetCode`）
+## 3. 用户工作区扫描（`~/CODE/LeetCode`）
 
 | 文件 | 结果 |
 | --- | --- |

@@ -136,6 +136,26 @@ Java 语言服务器（redhat.java / vscode-java-debug 背后的 JDT）只接受
 **macOS 上 F5 没反应？**
 确认光标在含 `@lc` 标记的 Java 文件里（F5 只对这类文件生效，不影响其它 Java 工程）。
 
+## 项目结构
+
+```
+src/
+  extension.ts    命令注册、调试会话编排、日志
+  problemFile.ts  解析 @lc 元信息、代码区、题目描述
+  skeleton.ts     Java 签名解析（类/方法/构造器/参数类型）
+  examples.ts     从描述里解析 Testcase Example 与示例输入输出
+  javatype.ts     Java 类型树 + 字面量生成
+  generator.ts    生成 __LcRunner / __Lc / ListNode / TreeNode
+  pipeline.ts     串起解析与生成，管理 .lcdebug 目录
+  java.ts         javac / java 调用、JDWP 启动
+  debug.ts        调试器探测与 attach
+  naming.ts       目录整理（p<题号> + package + import）
+  result.ts       输出解析与期望比对
+test/             18 个单测（含 javac/java 真跑、jdb 断点验证）
+scripts/          批量扫描、真实 VSCode 端到端脚本
+docs/             设计计划、踩坑记录、真机测试报告
+```
+
 ## 开发
 
 ```bash
@@ -150,3 +170,7 @@ npm run package              # 打包 vsix
 真机测试结果（3/104/155 三道真题，含断点命中）见 [docs/TEST-REPORT.md](docs/TEST-REPORT.md)。
 
 调试扩展本身：用 VSCode 打开本目录，按 F5（Extension Development Host）。
+
+## License
+
+[MIT](LICENSE)
