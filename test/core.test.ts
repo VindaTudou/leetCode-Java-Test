@@ -90,6 +90,23 @@ test('二叉树：自动补 TreeNode 并翻转', () => {
   assert.deepEqual(prepared.cases[0].args, [[4, 2, 7, 1, 3, 6, 9]]);
 });
 
+test('带 package 的题解：Runner 放进同一个包并能跑通', async () => {
+  const tc = resolveToolchain();
+  const fsPath = path.join(fixtureDir, 'pkg', 'Solution.java');
+  const prepared = prepareProblem(fsPath, fs.readFileSync(fsPath, 'utf8'), { workRoot: tempRoot() });
+  assert.equal(prepared.problem.packageName, 'p1_two_sum');
+  assert.equal(prepared.mainClass, 'p1_two_sum.__LcRunner');
+  assert.match(prepared.generated.runnerSource, /package p1_two_sum;/);
+  assert.match(prepared.generated.helper.content, /package p1_two_sum;/);
+  assert.ok(prepared.genDir.endsWith(path.join('gen', 'p1_two_sum')));
+  writeGenerated(prepared);
+  const compiled = await compileJava(tc, sourcesFor(prepared), prepared.outDir);
+  assert.equal(compiled.code, 0, compiled.stderr);
+  const run = await runJavaClass(tc, prepared.outDir, prepared.mainClass);
+  const result = parseRunnerOutput(run.stdout);
+  assert.equal(compareOutput(result.output, '[0,1]'), 'match', `实际输出 ${result.output}`);
+});
+
 test('compareOutput：数值与格式容错', () => {
   assert.equal(compareOutput('[0,1]', '[0, 1]'), 'match');
   assert.equal(compareOutput('1.0', '1.00000'), 'match');

@@ -25,6 +25,8 @@ export interface GenerateInput {
   testCase: TestCase;
   definesListNode: boolean;
   definesTreeNode: boolean;
+  /** 题解文件所在的 package；有包名时生成的类也放进同一个包 */
+  packageName?: string;
 }
 
 const RUNNER_CLASS = '__LcRunner';
@@ -37,8 +39,10 @@ export function generateRunner(input: GenerateInput): GenerateResult {
   const body =
     skeleton.kind === 'function' ? generateFunctionBody(skeleton, testCase) : generateDesignBody(skeleton, testCase);
 
+  const pkgLine = input.packageName ? `package ${input.packageName};` : '';
   const runnerSource = [
     '// 本文件由 LeetCode Java Debugger 自动生成，每次运行前会覆盖，请勿手工修改。',
+    ...(pkgLine ? [pkgLine, ''] : []),
     'import java.util.*;',
     '',
     `public class ${RUNNER_CLASS} {`,
@@ -53,18 +57,21 @@ export function generateRunner(input: GenerateInput): GenerateResult {
 
   const helper = {
     fileName: '__Lc.java',
-    content: helperSource({
-      list: needsList && !input.definesListNode ? true : needsList,
-      tree: needsTree && !input.definesTreeNode ? true : needsTree,
-    }),
+    content: helperSource(
+      {
+        list: needsList && !input.definesListNode ? true : needsList,
+        tree: needsTree && !input.definesTreeNode ? true : needsTree,
+      },
+      input.packageName,
+    ),
   };
 
   const supportFiles: GeneratedSupport[] = [];
   if (needsList && !input.definesListNode) {
-    supportFiles.push({ fileName: 'ListNode.java', content: LIST_NODE_SOURCE });
+    supportFiles.push({ fileName: 'ListNode.java', content: withPackage(LIST_NODE_SOURCE, input.packageName) });
   }
   if (needsTree && !input.definesTreeNode) {
-    supportFiles.push({ fileName: 'TreeNode.java', content: TREE_NODE_SOURCE });
+    supportFiles.push({ fileName: 'TreeNode.java', content: withPackage(TREE_NODE_SOURCE, input.packageName) });
   }
   if (hasMain) {
     // 用户自己在 Solution 里写了 main：不影响，我们的 runner 是另一个类
@@ -293,9 +300,27 @@ class TreeNode {
 }
 `;
 
-function helperSource(opts: { list: boolean; tree: boolean }): string {
+function withPackage(source: string, packageName?: string): string {
+  if (!packageName) {
+    return source;
+  }
+  // 注释行之后紧接着插入 package 声明（Java 里 package 必须在其它声明之前）
+  const lines = source.split('\n');
+  let insertAt = 0;
+  while (insertAt < lines.length && lines[insertAt].startsWith('//')) {
+    insertAt++;
+  }
+  lines.splice(insertAt, 0, `package ${packageName};`, '');
+  return lines.join('\n');
+}
+
+function helperSource(opts: { list: boolean; tree: boolean }, packageName?: string): string {
   const parts: string[] = [];
   parts.push('// 由 LeetCode Java Debugger 生成：构造链表/树，并按 LeetCode 的格式打印结果。');
+  if (packageName) {
+    parts.push(`package ${packageName};`);
+    parts.push('');
+  }
   parts.push('import java.util.*;');
   parts.push('');
   parts.push('class __Lc {');

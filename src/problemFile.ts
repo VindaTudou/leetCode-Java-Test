@@ -21,6 +21,8 @@ export interface ProblemFile {
   code: string;
   /** 是否包含 `@lc code=start` 标记 */
   hasMarkers: boolean;
+  /** 文件里声明的 package（没有则为 undefined） */
+  packageName?: string;
 }
 
 /**
@@ -49,14 +51,17 @@ export function parseProblemFile(fsPath: string, raw: string): ProblemFile {
     codeRaw = raw;
   }
 
+  const code = stripComments(codeRaw);
   return {
     fsPath,
     raw,
     meta: parseMeta(raw),
     description: cleanCommentBlock(description),
     codeRaw,
-    code: stripComments(codeRaw),
+    code,
     hasMarkers,
+    // package 声明在 @lc 标记之外，所以从整份文件里找
+    packageName: parsePackage(stripComments(raw)),
   };
 }
 
@@ -100,4 +105,10 @@ export function cleanCommentBlock(text: string): string {
 /** 判断当前文件是否是一个 LeetCode 题解文件。 */
 export function looksLikeProblem(raw: string): boolean {
   return raw.includes('@lc app=') || raw.includes('@lc code=start');
+}
+
+/** 从代码区里取 `package a.b;`。 */
+export function parsePackage(code: string): string | undefined {
+  const m = /^\s*package\s+([\w.]+)\s*;/m.exec(code);
+  return m ? m[1] : undefined;
 }

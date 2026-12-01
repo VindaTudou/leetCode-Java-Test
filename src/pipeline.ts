@@ -17,6 +17,8 @@ export interface PreparedProblem {
   workDir: string;
   /** 生成源码的共享目录（每次运行前重写，避免多个题目产生重复类名） */
   genDir: string;
+  /** 启动用的主类（有 package 时是 a.b.__LcRunner） */
+  mainClass: string;
   /** 编译输出目录 */
   outDir: string;
   /** 实际参与编译的源码文件（默认就是用户文件；copy 模式下是副本） */
@@ -83,14 +85,19 @@ export function prepareProblem(fsPath: string, raw: string, options: PrepareOpti
   const index = Math.min(Math.max(options.caseIndex ?? 0, 0), cases.length - 1);
   const selected = cases[index];
 
+  const packageName = problem.packageName;
   const generated = generateRunner({
     skeleton,
     testCase: selected,
     definesListNode: skeleton.definesListNode,
     definesTreeNode: skeleton.definesTreeNode,
+    packageName,
   });
 
   const workDir = path.join(options.workRoot, problemKey(fsPath, options.workRoot));
+  const genDir = packageName
+    ? path.join(options.workRoot, 'gen', ...packageName.split('.'))
+    : path.join(options.workRoot, 'gen');
   return {
     problem,
     skeleton,
@@ -98,9 +105,10 @@ export function prepareProblem(fsPath: string, raw: string, options: PrepareOpti
     selected,
     generated,
     workDir,
-    genDir: path.join(options.workRoot, 'gen'),
+    genDir,
     outDir: path.join(workDir, 'out'),
     compileSource: fsPath,
+    mainClass: packageName ? `${packageName}.__LcRunner` : '__LcRunner',
   };
 }
 

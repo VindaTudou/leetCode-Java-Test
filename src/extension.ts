@@ -21,7 +21,6 @@ import {
 import { looksLikeProblem } from './problemFile';
 import { compareOutput, parseRunnerOutput } from './result';
 
-const MAIN_CLASS = '__LcRunner';
 
 let outputChannel: vscode.OutputChannel;
 let logFilePath: string | undefined;
@@ -65,6 +64,7 @@ export function activate(context: vscode.ExtensionContext): void {
     setTimeout(() => updateContext(), delay);
   }
   logActivation(context);
+  warnIfStaleBuild(context);
 }
 
 /** 在题解文件顶部放三个可点的 CodeLens，避免用户找不到入口。 */
@@ -232,6 +232,25 @@ function updateContext(): void {
   }
 }
 
+/** 装完新版本不重载窗口，跑的还是旧代码——发现磁盘上的包比宿主进程新就提醒。 */
+function warnIfStaleBuild(context: vscode.ExtensionContext): void {
+  try {
+    const stat = fs.statSync(context.asAbsolutePath('package.json'));
+    const hostStartedAt = Date.now() - process.uptime() * 1000;
+    if (stat.mtimeMs > hostStartedAt + 3000) {
+      void vscode.window
+        .showWarningMessage('插件已在磁盘上更新，需要重载窗口才会用上新版本。', '重载窗口')
+        .then((choice) => {
+          if (choice === '重载窗口') {
+            void vscode.commands.executeCommand('workbench.action.reloadWindow');
+          }
+        });
+    }
+  } catch {
+    /* 忽略 */
+  }
+}
+
 /** 把激活时的上下文写到 .lcdebug/activation.log，排查「F5 没反应」用。 */
 function logActivation(context: vscode.ExtensionContext): void {
   try {
@@ -309,18 +328,17 @@ async function prepare(
   log(`=== ${new Date().toLocaleString()} 准备调试 ${path.basename(filePath)} ===`);
   const configuredMode = vscode.workspace.getConfiguration('leetcodeJavaDebug').get<string>('compileMode', 'inplace');
 
-  // Java 语言服务器只接受合法标识符做文件名，`1.two-sum.java` 会被它直接拒绝，断点因此绑不上。
-  if (configuredMode !== 'copy' && !options.forceCopy && needsMigration(filePath) && (options.depth ?? 0) < 2) {
-    const base = path.basename(filePath, '.java');
+  // 文件名非法 / 没有 package：JDT 会把多道题的 class Solution 当成同一个类，断点串台。
+  if (configuredMode !== 'copy' && !options.forceCopy && needsMigration(filePath, raw) && (options.depth ?? 0) < 2) {
+    const plan = planMigration(filePath, workspaceRootFor(filePath), raw);
     const choice = await vscode.window.showWarningMessage(
-      `文件名 ${base}.java 不是合法的 Java 标识符，Java 语言服务器无法解析它，断点会绑不上。建议整理成 ${base}/Solution.java。`,
+      `每道题都叫 class Solution，Java 语言服务器会当成同一个类，断点会串到别的题上。建议整理成 ${plan.packageName}/Solution.java（加一行 package 声明，LeetCode 提交不受影响）。`,
       { modal: true },
       '整理并继续',
-      '用副本模式调试',
+      '先这样调试',
     );
     if (choice === '整理并继续') {
       try {
-        const plan = planMigration(filePath);
         executeMigration(plan);
         const doc = await vscode.workspace.openTextDocument(plan.to);
         await vscode.window.showTextDocument(doc);
@@ -330,9 +348,7 @@ async function prepare(
         return undefined;
       }
     }
-    if (choice === '用副本模式调试') {
-      options = { ...options, forceCopy: true };
-    } else {
+    if (choice !== '先这样调试') {
       return undefined;
     }
   }
@@ -443,7 +459,7 @@ async function runProblem(options: { debug: boolean; caseIndex?: number }): Prom
 
 async function runWithoutDebugger(prepared: PreparedProblem): Promise<void> {
   const cfg = readConfiguration();
-  const result = await runJavaClass(cfg.toolchain, prepared.outDir, MAIN_CLASS, cfg.vmArgs);
+  const result = await runJavaClass(cfg.toolchain, prepared.outDir, prepared.mainClass, cfg.vmArgs);
   report(prepared, result.stdout, result.stderr, result.code);
 }
 
@@ -467,7 +483,7 @@ async function runWithDebugger(prepared: PreparedProblem): Promise<void> {
   if (isolated > 0) {
     log(`▶ 已临时隐藏其它文件的 ${isolated} 个断点（多道题的 Solution 同名会互相干扰），会话结束后恢复`);
   }
-  const vm = await startDebugJvm(cfg.toolchain, prepared.outDir, MAIN_CLASS, cfg.vmArgs);
+  const vm = await startDebugJvm(cfg.toolchain, prepared.outDir, prepared.mainClass, cfg.vmArgs);
   activeJvm = vm.child;
   let exited = false;
   vm.child.once('exit', () => {
@@ -668,7 +684,7 @@ async function configureLeetCodeFilePath(interactive: boolean): Promise<boolean>
   }
   const merged = {
     ...current,
-    java: { ...javaCfg, folder: '${id}.${kebab-case-name}', filename: 'Solution.${ext}' },
+    java: { ...javaCfg, folder: 'p${id}_${snake_case_name}', filename: 'Solution.${ext}' },
   };
   const target = vscode.workspace.workspaceFolders?.length
     ? vscode.ConfigurationTarget.Workspace
@@ -677,7 +693,7 @@ async function configureLeetCodeFilePath(interactive: boolean): Promise<boolean>
   return true;
 }
 
-/** 手动整理：1.two-sum.java -> 1.two-sum/Solution.java */
+/** 手动整理：把题目搬进独立 package，例如 1.two-sum/Solution.java -> p1_two_sum/Solution.java */
 async function migrateCurrent(): Promise<void> {
   const editor = vscode.window.activeTextEditor;
   if (!editor || editor.document.languageId !== 'java') {
@@ -685,14 +701,14 @@ async function migrateCurrent(): Promise<void> {
     return;
   }
   const filePath = editor.document.uri.fsPath;
+  const raw = editor.document.getText();
   const dir = path.dirname(filePath);
-  const base = path.basename(filePath, '.java');
   const siblings = findMigratableFiles(dir);
 
-  if (!needsMigration(filePath)) {
+  if (!needsMigration(filePath, raw)) {
     if (siblings.length > 0) {
       const answer = await vscode.window.showInformationMessage(
-        `当前文件名没问题，但同目录还有 ${siblings.length} 个文件名不合法的题目，要一起整理吗？`,
+        `当前题目已经整好了，但同目录还有 ${siblings.length} 个题目需要整理，要一起做吗？`,
         '整理其余',
         '不用',
       );
@@ -700,34 +716,39 @@ async function migrateCurrent(): Promise<void> {
         await migrateFiles(siblings);
       }
     } else {
-      void vscode.window.showInformationMessage('当前文件名已经是合法的 Java 文件名，不需要整理。');
+      void vscode.window.showInformationMessage('当前文件不需要整理。');
     }
     return;
   }
 
+  const wsRoot = workspaceRootFor(filePath);
+  const plan = planMigration(filePath, wsRoot, raw);
   const items: vscode.QuickPickItem[] = [
-    { label: '只整理当前文件', description: `${base}.java → ${base}/Solution.java` },
+    {
+      label: '只整理当前文件',
+      description: `${path.basename(filePath)} → ${plan.packageName}/Solution.java`,
+    },
   ];
-  if (siblings.length > 1) {
+  if (siblings.length > 0) {
     items.push({
-      label: `整理这个目录下的全部 ${siblings.length} 个`,
-      description: siblings.map((f) => path.basename(f)).join('、').slice(0, 80),
+      label: `整理这个目录下的全部 ${siblings.length + 1} 个`,
+      description: '每个题目一个 package，之后断点不会互相干扰',
     });
   }
   const picked = await vscode.window.showQuickPick(items, { title: '整理成可调试的目录结构' });
   if (!picked) {
     return;
   }
-  const targets = picked.label.startsWith('只整理') ? [filePath] : siblings;
+  const targets = picked.label.startsWith('只整理') ? [filePath] : [filePath, ...siblings];
   const moved = await migrateFiles(targets);
   await configureLeetCodeFilePath(false);
-  const first = moved[0];
-  if (first) {
+  const first = moved[0] ?? plan.to;
+  if (fs.existsSync(first)) {
     const doc = await vscode.workspace.openTextDocument(first);
     await vscode.window.showTextDocument(doc);
   }
   void vscode.window.showInformationMessage(
-    `已整理 ${moved.length} 个文件。断点现在可以直接打在 Solution.java 里了。`,
+    `已整理 ${moved.length} 个文件，每个题目有了自己的 package。断点可以直接打在 Solution.java 里了。`,
   );
 }
 
@@ -735,7 +756,8 @@ async function migrateFiles(files: string[]): Promise<string[]> {
   const moved: string[] = [];
   for (const file of files) {
     try {
-      const plan = planMigration(file);
+      const raw = fs.readFileSync(file, 'utf8');
+      const plan = planMigration(file, workspaceRootFor(file), raw);
       executeMigration(plan);
       moved.push(plan.to);
     } catch (error) {

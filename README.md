@@ -29,9 +29,10 @@
   // 扩展才能离线解析出测试用例
   "leetcode.showCommentDescription": true,
 
-  // 每题一个目录 + Solution.java：Java 语言服务器只认合法文件名
+  // 每题一个 package 目录 + Solution.java：
+  // Java 语言服务器只认合法文件名，而且多道题的 class Solution 同名会互相干扰
   "leetcode.filePath": {
-    "java": { "folder": "${id}.${kebab-case-name}", "filename": "Solution.${ext}" }
+    "java": { "folder": "p${id}_${snake_case_name}", "filename": "Solution.${ext}" }
   },
 
   // 让变量面板自动展开「懒加载」变量：否则 ListNode 会先显示成 ListNode@1a2b，
@@ -45,7 +46,7 @@
 ## 用法
 
 1. 用 LeetCode 插件拉一道题，写好题解。
-2. 光标停在该文件里，按 `F5`。若是老格式的文件名（`1.two-sum.java`），扩展会弹窗问要不要整理成 `1.two-sum/Solution.java`——选「整理并继续」。
+2. 光标停在该文件里，按 `F5`。若是老格式（`1.two-sum.java` 或没有 package 的 `Solution.java`），扩展会弹窗问要不要整理成 `p1_two_sum/Solution.java`——选「整理并继续」。
 3. 断点命中，开始调试。
 
 > 已经有的一堆 `1.xxx.java` 可以一次性收拾：命令面板执行 `LeetCode: 整理题目为可调试的目录结构`，选「整理这个目录下的全部」。
@@ -74,7 +75,7 @@
 
 三个关键点：
 
-1. **文件名必须是合法的 Java 标识符**。LeetCode 插件默认给 `1.two-sum.java`，`javac` 能编（模板是 `class Solution`，没有 `public`），但 **Java 语言服务器（JDT）会直接拒绝**：`'1.two-sum' is not a valid Java identifier`，断点永远是灰的。所以扩展把题目整理成 `1.two-sum/Solution.java`。
+1. **文件名要合法，类名还不能撞**。LeetCode 插件默认给 `1.two-sum.java`，JDT 直接拒绝（`'1.two-sum' is not a valid Java identifier`）；就算改名成 `Solution.java`，每道题都叫 `class Solution`，JDT 会把它们当成**同一个类**，断点串台、调试跳到别的题。所以扩展把每道题整理成 `p1_two_sum/Solution.java` + `package p1_two_sum;`——每个题一个全限定名。package 声明在 `// @lc code=start` 之前，LeetCode 提交/测试只发送标记之间的代码，不受影响。
 2. 编译的是**你手上那个文件**（`javac -g -d .lcdebug/<题>/out Solution.java`），class 里的 `SourceFile` 就是 `Solution.java`，断点自然绑得回来。
 3. 编译、classpath、编码都由扩展控制，不依赖语言服务器理解你的工程；调试走标准 JDWP attach，不插桩、不改你的代码。
 
@@ -130,7 +131,7 @@
 Java 语言服务器（redhat.java / vscode-java-debug 背后的 JDT）只接受合法 Java 标识符作为文件名。`1.two-sum.java` 会让它解析失败，断点请求根本到不了 JVM。javac 本身不在乎，但调试必须过语言服务器这一关——这就是市面上那些「能跑不能调」的插件踩过的坑。
 
 **调试 A 题却跳到 B 题的文件？**
-因为每道题都叫 `class Solution`（默认包），别的题上残留的断点会被绑到当前这道题的同名类上。调试时扩展会**临时隐藏其它文件的断点**，会话结束后自动恢复；不想这样可以把 `leetcodeJavaDebug.isolateBreakpoints` 关掉。
+根本原因是每道题都叫 `class Solution`。执行一次 `LeetCode: 整理题目为可调试的目录结构`，让每道题有自己的 package（`p1_two_sum/Solution.java`），就不会再串了。改结构之前，扩展会临时隐藏其它文件的断点兜底。
 
 **macOS 上 F5 没反应？**
 确认光标在含 `@lc` 标记的 Java 文件里（F5 只对这类文件生效，不影响其它 Java 工程）。
