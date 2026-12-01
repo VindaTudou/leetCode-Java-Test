@@ -95,7 +95,25 @@ export async function startDebugJvm(
   child.stderr?.on('data', (d) => {
     buffer += String(d);
   });
-  const ready = waitForPort(port, 15000);
+  // 不能用 TCP 连一下来判断就绪：JDWP 只接受一个连接，探测本身会把调试器的连接吃掉
+  // （JVM 会打印 "handshake failed - connection prematurally closed"）。
+  // 正解是等 JVM 自己打印监听地址那一行。
+  const ready = new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('JVM 15 秒内没有进入调试监听状态')), 15000);
+    const check = (): void => {
+      if (/Listening for transport dt_socket at address:\s*\d+/.test(buffer)) {
+        clearTimeout(timer);
+        resolve();
+      }
+    };
+    child.stdout?.on('data', check);
+    child.stderr?.on('data', check);
+    child.once('exit', (code) => {
+      clearTimeout(timer);
+      reject(new Error(`JVM 启动失败（退出码 ${code}）：\n${buffer}`));
+    });
+    check();
+  });
   return { child, port, ready, output: () => buffer };
 }
 

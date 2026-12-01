@@ -6,7 +6,8 @@
 
 ## 功能
 
-- `LeetCode: 调试当前题目`（含 `@lc` 标记的 Java 文件里按 **F5**）：编译当前题解，起一个本地 JVM，把 VSCode 的 Java 调试器 attach 上去，**断点直接打在你正在编辑的文件里**。
+- 题解文件里（`// @lc code=end` 上方）有三个可点的链接：**LeetCode 调试 / LeetCode 运行 / 换用例**；也可以按 **F5**。
+- `LeetCode: 调试当前题目`：编译当前题解，起一个本地 JVM，把 VSCode 的 Java 调试器 attach 上去，**断点直接打在你正在编辑的文件里**。
 - `LeetCode: 运行当前题目`（**Ctrl+F5**）：只跑一遍，输出「实际结果 / 期望结果 / 是否通过 / 用时」。
 - `LeetCode: 选择 / 输入测试用例`：多组示例之间切换；解析不出来时可以粘贴用例。
 - `LeetCode: 整理题目为可调试的目录结构`：把 `1.two-sum.java` 批量整理成 `1.two-sum/Solution.java`（原因见下）。

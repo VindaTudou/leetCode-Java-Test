@@ -60,7 +60,7 @@ export function buildAttachConfiguration(options: AttachOptions): vscode.DebugCo
       ...base,
       port: options.port,
       // 首次 attach 时 Java 语言服务器可能还在启动，给足重连时间
-      timeout: 60000,
+      timeout: 30000,
       // 关键：让调试器按 SourceFile 属性（= 原文件名）到这些目录里找源码
       sourcePaths: options.sourceDirs,
     };

@@ -24,13 +24,22 @@ import { compareOutput, parseRunnerOutput } from './result';
 const MAIN_CLASS = '__LcRunner';
 
 let outputChannel: vscode.OutputChannel;
+let logFilePath: string | undefined;
+let statusBarItem: vscode.StatusBarItem | undefined;
+let preferredEditor: vscode.TextEditor | undefined;
 let activeJvm: import('child_process').ChildProcess | undefined;
 let lastPrepared: PreparedProblem | undefined;
 
 export function activate(context: vscode.ExtensionContext): void {
   outputChannel = vscode.window.createOutputChannel('LeetCode 调试');
+  statusBarItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);
+  statusBarItem.text = '$(debug-alt) LeetCode';
+  statusBarItem.tooltip = '调试当前题目（F5）';
+  statusBarItem.command = 'lcJavaDebug.debug';
 
   context.subscriptions.push(
+    statusBarItem,
+    vscode.languages.registerCodeLensProvider({ language: 'java' }, new LcCodeLensProvider()),
     outputChannel,
     vscode.commands.registerCommand('lcJavaDebug.debug', () => runProblem({ debug: true })),
     vscode.commands.registerCommand('lcJavaDebug.run', () => runProblem({ debug: false })),
@@ -38,19 +47,79 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand('lcJavaDebug.showGenerated', () => showGenerated()),
     vscode.commands.registerCommand('lcJavaDebug.setup', () => setup()),
     vscode.commands.registerCommand('lcJavaDebug.migrate', () => migrateCurrent()),
-    vscode.window.onDidChangeActiveTextEditor((editor) => updateContext(editor)),
+    vscode.window.onDidChangeActiveTextEditor(() => updateContext()),
+    vscode.window.onDidChangeVisibleTextEditors(() => updateContext()),
+    vscode.workspace.onDidOpenTextDocument(() => updateContext()),
     vscode.workspace.onDidChangeTextDocument((event) => {
       if (event.document === vscode.window.activeTextEditor?.document) {
-        updateContext(vscode.window.activeTextEditor);
+        updateContext();
       }
     }),
   );
 
-  updateContext(vscode.window.activeTextEditor);
+  // 启动时编辑器可能还没恢复完，多补几次，避免 context key 一直是 false 导致 F5 落到默认调试
+  updateContext();
+  for (const delay of [200, 800, 2000]) {
+    setTimeout(() => updateContext(), delay);
+  }
+  logActivation(context);
+}
+
+/** 在题解文件顶部放三个可点的 CodeLens，避免用户找不到入口。 */
+class LcCodeLensProvider implements vscode.CodeLensProvider {
+  provideCodeLenses(document: vscode.TextDocument): vscode.CodeLens[] {
+    if (!document.uri.fsPath.endsWith('.java')) {
+      return [];
+    }
+    let isProblem = false;
+    try {
+      isProblem = looksLikeProblem(document.getText());
+    } catch {
+      isProblem = false;
+    }
+    if (!isProblem) {
+      return [];
+    }
+    // 放在 `// @lc code=end` 上方：不挡题目描述，也不挡类声明
+    const lines = document.getText().split(/\r\n|\n|\r/);
+    const endLine = lines.findIndex((l) => l.includes('@lc code=end'));
+    const anchor = endLine >= 0 ? endLine : 0;
+    const top = new vscode.Range(anchor, 0, anchor, 0);
+    return [
+      new vscode.CodeLens(top, {
+        title: '$(debug-alt) LeetCode 调试',
+        command: 'lcJavaDebug.debug',
+        tooltip: '编译并断点调试当前题目（F5）',
+      }),
+      new vscode.CodeLens(top, {
+        title: '$(play) LeetCode 运行',
+        command: 'lcJavaDebug.run',
+        tooltip: '只跑一遍并比对期望输出（Ctrl+F5）',
+      }),
+      new vscode.CodeLens(top, {
+        title: '$(beaker) 换用例',
+        command: 'lcJavaDebug.pickCase',
+        tooltip: '在多组测试用例之间切换',
+      }),
+    ];
+  }
 }
 
 export function deactivate(): void {
   killJvm();
+}
+
+/** 同时写输出面板和文件，方便事后排查（面板内容不会被 VSCode 持久化）。 */
+function log(line: string): void {
+  outputChannel.appendLine(line);
+  if (!logFilePath) {
+    return;
+  }
+  try {
+    fs.appendFileSync(logFilePath, `[${new Date().toISOString()}] ${line}\n`, 'utf8');
+  } catch {
+    /* 日志写失败不影响主流程 */
+  }
 }
 
 function killJvm(): void {
@@ -65,14 +134,93 @@ function killJvm(): void {
   activeJvm = undefined;
 }
 
-function updateContext(editor: vscode.TextEditor | undefined): void {
-  let isProblem = false;
-  try {
-    isProblem = !!editor && editor.document.languageId === 'java' && looksLikeProblem(editor.document.getText());
-  } catch {
-    isProblem = false;
+function activeProblemEditor(): vscode.TextEditor | undefined {
+  const candidates = [vscode.window.activeTextEditor, ...(vscode.window.visibleTextEditors ?? [])].filter(
+    (e): e is vscode.TextEditor => e !== undefined,
+  );
+  for (const candidate of candidates) {
+    if (isProblemEditor(candidate)) {
+      return candidate;
+    }
   }
+  return undefined;
+}
+
+function isProblemEditor(editor: vscode.TextEditor): boolean {
+  // 不只看 languageId：刚打开文件时它可能还没就绪，用扩展名兜底
+  const isJava = editor.document.languageId === 'java' || editor.document.uri.fsPath.endsWith('.java');
+  if (!isJava) {
+    return false;
+  }
+  try {
+    return looksLikeProblem(editor.document.getText());
+  } catch {
+    return false;
+  }
+}
+
+/** 命令入口诊断：无论后面走哪条分支，先落一行日志。 */
+function diagCommand(name: string): void {
+  try {
+    const roots = new Set<string>();
+    const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+    if (root) {
+      roots.add(root);
+    }
+    const editor = vscode.window.activeTextEditor;
+    if (editor) {
+      const folder = vscode.workspace.getWorkspaceFolder(editor.document.uri);
+      if (folder) {
+        roots.add(folder.uri.fsPath);
+      }
+    }
+    for (const dir of roots) {
+      const target = path.join(dir, '.lcdebug');
+      fs.mkdirSync(target, { recursive: true });
+      fs.appendFileSync(
+        path.join(target, 'activation.log'),
+        `[${new Date().toISOString()}] ${name} active=${editor?.document.uri.fsPath ?? 'none'} lang=${editor?.document.languageId ?? 'none'} isProblem=${String(editor ? looksLikeProblem(editor.document.getText()) : false)}\n`,
+        'utf8',
+      );
+    }
+  } catch {
+    /* 诊断失败不影响使用 */
+  }
+}
+
+function updateContext(): void {
+  const isProblem = activeProblemEditor() !== undefined;
   void vscode.commands.executeCommand('setContext', 'lcJavaDebug.isProblemFile', isProblem);
+  if (statusBarItem) {
+    if (isProblem) {
+      statusBarItem.show();
+    } else {
+      statusBarItem.hide();
+    }
+  }
+}
+
+/** 把激活时的上下文写到 .lcdebug/activation.log，排查「F5 没反应」用。 */
+function logActivation(context: vscode.ExtensionContext): void {
+  try {
+    const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+    if (!root) {
+      return;
+    }
+    const editor = vscode.window.activeTextEditor;
+    const dir = path.join(root, '.lcdebug');
+    fs.mkdirSync(dir, { recursive: true });
+    const line = [
+      new Date().toISOString(),
+      `v${String(context.extension.packageJSON.version)}`,
+      `editor=${editor?.document.uri.fsPath ?? 'none'}`,
+      `lang=${editor?.document.languageId ?? 'none'}`,
+      `isProblem=${String(editor ? looksLikeProblem(editor.document.getText()) : false)}`,
+    ].join(' ');
+    fs.appendFileSync(path.join(dir, 'activation.log'), line + '\n', 'utf8');
+  } catch {
+    /* 诊断日志失败不影响使用 */
+  }
 }
 
 interface Configuration {
@@ -105,7 +253,8 @@ async function prepare(
   caseIndex?: number,
   options: { forceCopy?: boolean; depth?: number } = {},
 ): Promise<PreparedProblem | undefined> {
-  const editor = vscode.window.activeTextEditor;
+  const editor = preferredEditor ?? vscode.window.activeTextEditor;
+  preferredEditor = undefined;
   if (!editor || editor.document.languageId !== 'java') {
     void vscode.window.showWarningMessage('请先打开一道 Java 题解文件。');
     return undefined;
@@ -117,6 +266,15 @@ async function prepare(
   const cfg = readConfiguration();
   const filePath = editor.document.uri.fsPath;
   const raw = editor.document.getText();
+  const workRoot = path.join(workspaceRootFor(filePath), cfg.workRootName);
+  try {
+    fs.mkdirSync(workRoot, { recursive: true });
+    logFilePath = path.join(workRoot, 'lcdebug.log');
+  } catch {
+    logFilePath = undefined;
+  }
+  log('');
+  log(`=== ${new Date().toLocaleString()} 准备调试 ${path.basename(filePath)} ===`);
   const configuredMode = vscode.workspace.getConfiguration('leetcodeJavaDebug').get<string>('compileMode', 'inplace');
 
   // Java 语言服务器只接受合法标识符做文件名，`1.two-sum.java` 会被它直接拒绝，断点因此绑不上。
@@ -165,10 +323,7 @@ async function prepare(
 
   let prepared: PreparedProblem;
   try {
-    prepared = prepareProblem(filePath, raw, {
-      workRoot: path.join(workspaceRootFor(filePath), cfg.workRootName),
-      caseIndex,
-    });
+    prepared = prepareProblem(filePath, raw, { workRoot, caseIndex });
   } catch (error) {
     const message = error instanceof PrepareError ? error.message : String(error);
     void vscode.window.showErrorMessage(`无法准备调试：${message}`, '手动输入用例').then(async (choice) => {
@@ -206,10 +361,9 @@ async function prepare(
 
 function showCompileError(stderr: string, prepared: PreparedProblem): void {
   outputChannel.clear();
-  outputChannel.appendLine('▶ 编译失败');
-  outputChannel.appendLine(stderr.trim() || '(javac 没有输出错误信息)');
-  outputChannel.appendLine('');
-  outputChannel.appendLine(`生成的 Runner：${path.join(prepared.genDir, prepared.generated.runnerFileName)}`);
+  log('▶ 编译失败');
+  log(stderr.trim() || '(javac 没有输出错误信息)');
+  log(`生成的 Runner：${path.join(prepared.genDir, prepared.generated.runnerFileName)}`);
   outputChannel.show(true);
   const hint = /should be declared in a file named/i.test(stderr)
     ? 'Solution 类被声明成了 public，javac 要求文件名与类名一致。把 `public class Solution` 改成 `class Solution` 即可。'
@@ -222,6 +376,28 @@ function showCompileError(stderr: string, prepared: PreparedProblem): void {
 }
 
 async function runProblem(options: { debug: boolean; caseIndex?: number }): Promise<void> {
+  diagCommand(options.debug ? 'cmd:debug' : 'cmd:run');
+  const editor = activeProblemEditor();
+  if (!editor) {
+    // 普通 Java 文件：把 F5 交还给 VSCode 默认的调试/运行行为
+    await vscode.commands.executeCommand(options.debug ? 'workbench.action.debug.start' : 'workbench.action.debug.run');
+    return;
+  }
+  preferredEditor = editor;
+  try {
+    const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+    if (root) {
+      const dir = path.join(root, '.lcdebug');
+      fs.mkdirSync(dir, { recursive: true });
+      fs.appendFileSync(
+        path.join(dir, 'activation.log'),
+        `[${new Date().toISOString()}] command=${options.debug ? 'debug' : 'run'} invoked\n`,
+        'utf8',
+      );
+    }
+  } catch {
+    /* 诊断日志失败不影响使用 */
+  }
   const prepared = await prepare(options.caseIndex);
   if (!prepared) {
     return;
@@ -300,7 +476,7 @@ async function runWithDebugger(prepared: PreparedProblem): Promise<void> {
     return;
   }
 
-  outputChannel.appendLine(`▶ 已启动调试会话（${info.label}，端口 ${vm.port}）`);
+  log(`▶ 已启动调试会话（${info.label}，端口 ${vm.port}）`);
   const hasBreakpoint = vscode.debug.breakpoints.some(
     (bp) => bp instanceof vscode.SourceBreakpoint && bp.location.uri.fsPath === prepared.problem.fsPath,
   );
@@ -319,32 +495,32 @@ async function runWithDebugger(prepared: PreparedProblem): Promise<void> {
 function report(prepared: PreparedProblem, stdout: string, stderr: string, code: number): void {
   const cfg = readConfiguration();
   const parsed = parseRunnerOutput(stdout);
-  outputChannel.appendLine('');
-  outputChannel.appendLine(`▶ ${path.basename(prepared.problem.fsPath)}（${labelOfCase(prepared)}）`);
-  outputChannel.appendLine(`▶ 输入：${prepared.selected.inputText.replace(/\s*\n\s*/g, ' ⏎ ')}`);
+  log('');
+  log(`▶ ${path.basename(prepared.problem.fsPath)}（${labelOfCase(prepared)}）`);
+  log(`▶ 输入：${prepared.selected.inputText.replace(/\s*\n\s*/g, ' ⏎ ')}`);
   if (parsed.output !== undefined) {
-    outputChannel.appendLine(`▶ 输出：${parsed.output}`);
+    log(`▶ 输出：${parsed.output}`);
   } else {
-    outputChannel.appendLine('▶ 输出：(没有拿到结果)');
+    log('▶ 输出：(没有拿到结果)');
   }
   if (cfg.compareExpected && prepared.selected.expected) {
     const outcome = compareOutput(parsed.output, prepared.selected.expected);
     const icon = outcome === 'match' ? '✅ 通过' : outcome === 'mismatch' ? '❌ 不匹配' : '⚠️ 无法比较';
-    outputChannel.appendLine(`▶ 期望：${prepared.selected.expected}  ${icon}`);
+    log(`▶ 期望：${prepared.selected.expected}  ${icon}`);
   }
   if (parsed.ms !== undefined) {
-    outputChannel.appendLine(`▶ 用时：${parsed.ms.toFixed(3)} ms`);
+    log(`▶ 用时：${parsed.ms.toFixed(3)} ms`);
   }
   if (code !== 0) {
-    outputChannel.appendLine(`▶ 进程退出码：${code}`);
+    log(`▶ 进程退出码：${code}`);
   }
   if (stderr.trim()) {
-    outputChannel.appendLine('▶ 标准错误：');
-    outputChannel.appendLine(stderr.trim());
+    log('▶ 标准错误：');
+    log(stderr.trim());
   }
   if (parsed.log) {
-    outputChannel.appendLine('▶ 程序输出：');
-    outputChannel.appendLine(parsed.log);
+    log('▶ 程序输出：');
+    log(parsed.log);
   }
   outputChannel.show(true);
 }

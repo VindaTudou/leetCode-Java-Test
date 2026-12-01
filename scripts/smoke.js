@@ -5,6 +5,7 @@ const channel = { appendLine() {}, append() {}, clear() {}, show() {}, dispose()
 const mock = {
   window: {
     createOutputChannel: () => channel,
+    createStatusBarItem: () => ({ text: '', tooltip: '', command: undefined, show() {}, hide() {}, dispose() {} }),
     showErrorMessage: async () => undefined,
     showWarningMessage: async () => undefined,
     showInformationMessage: async () => undefined,
@@ -12,11 +13,14 @@ const mock = {
     showQuickPick: async () => undefined,
     showTextDocument: async () => undefined,
     onDidChangeActiveTextEditor: noopEvent,
+    onDidChangeVisibleTextEditors: noopEvent,
     activeTextEditor: undefined,
+    visibleTextEditors: [],
   },
   workspace: {
     getConfiguration: () => ({ get: (_k, d) => d, update: async () => {} }),
     onDidChangeTextDocument: noopEvent,
+    onDidOpenTextDocument: noopEvent,
     getWorkspaceFolder: () => undefined,
     workspaceFolders: undefined,
     openTextDocument: async () => ({}),
@@ -33,8 +37,11 @@ const mock = {
   env: { clipboard: { readText: async () => '' } },
   Uri: { file: (p) => ({ fsPath: p }) },
   ViewColumn: { Beside: 2 },
+  StatusBarAlignment: { Left: 1, Right: 2 },
   ConfigurationTarget: { Workspace: 2, Global: 1 },
   extensions: { getExtension: () => undefined },
+  languages: { registerCodeLensProvider: () => ({ dispose() {} }) },
+  Range: class { constructor() {} },
 };
 const original = Module._load;
 Module._load = function (request, ...rest) {

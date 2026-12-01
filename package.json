@@ -59,12 +59,12 @@
       {
         "command": "lcJavaDebug.debug",
         "key": "f5",
-        "when": "lcJavaDebug.isProblemFile && editorTextFocus"
+        "when": "editorLangId == java && !inDebugMode"
       },
       {
         "command": "lcJavaDebug.run",
         "key": "ctrl+f5",
-        "when": "lcJavaDebug.isProblemFile && editorTextFocus"
+        "when": "editorLangId == java && !inDebugMode"
       }
     ],
     "menus": {

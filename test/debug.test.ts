@@ -4,7 +4,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { test } from 'node:test';
-import { compileJava, resolveToolchain, waitForPort, findFreePort } from '../src/java';
+import { compileJava, resolveToolchain, findFreePort } from '../src/java';
 import { prepareProblem, sourcesFor, writeGenerated } from '../src/pipeline';
 
 const fixtureDir = path.join(__dirname, '..', '..', 'test', 'fixtures');
@@ -54,7 +54,8 @@ test('jdb attach 后能在 Solution 里命中行断点', { skip: !hasJdb && '没
   jvm.stderr.on('data', (d) => (jvmOut += String(d)));
 
   try {
-    await waitForPort(port, 15000);
+    // 等 JVM 自己打印监听行（不要去 connect 探测，JDWP 只接受一个连接）
+    await waitForListening(() => jvmOut, 15000);
 
     const debuggerOutput = await runJdb(port, `stop at Solution:${line}`, 15000);
     assert.match(debuggerOutput, /(Breakpoint hit|断点命中)/i, `jdb 没有命中断点：\n${debuggerOutput}`);
@@ -65,6 +66,24 @@ test('jdb attach 后能在 Solution 里命中行断点', { skip: !hasJdb && '没
     jvm.kill('SIGKILL');
   }
 });
+
+function waitForListening(read: () => string, timeoutMs: number): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const deadline = Date.now() + timeoutMs;
+    const tick = (): void => {
+      if (/Listening for transport dt_socket at address:\s*\d+/.test(read())) {
+        resolve();
+        return;
+      }
+      if (Date.now() > deadline) {
+        reject(new Error(`JVM 没有进入调试监听状态：\n${read()}`));
+        return;
+      }
+      setTimeout(tick, 50);
+    };
+    tick();
+  });
+}
 
 /** 跑一次 jdb：设断点 -> cont -> 等到命中/退出。autoContinue=false 时保持挂起便于断言。 */
 function runJdb(port: number, stopCommand: string, timeoutMs: number): Promise<string> {
