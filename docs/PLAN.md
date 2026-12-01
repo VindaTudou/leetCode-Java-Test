@@ -190,3 +190,60 @@ leetcode-java-debugger/
 ├── scripts/e2e.sh          # 命令行端到端验证
 └── docs/                   # 本计划 + 格式笔记
 ```
+
+## 9. 实施记录：真正踩到的坑
+
+计划里的假设有一半在真机上被打翻了，记下来，避免以后再走一遍。
+
+### 9.1 非法文件名不是「能编译就行」
+
+`javac` 确实能编 `1.two-sum.java`（因为模板是 `class Solution`，没有 `public`），但**调试器要过 JDT 那一关**：
+
+```
+Failed to resolve main method codeLens: '1.two-sum' is not a valid Java identifier
+```
+
+JDT 根本不把这个文件当成编译单元，断点永远绑不上。**结论：文件名必须是合法标识符。**
+
+### 9.2 同名类才是真正的杀手
+
+改名成 `Solution.java` 之后又出问题：调试 two-sum 却跳进 reverse 的文件。
+证据是 JDT 的编译输出目录里**只有一个** `Solution.class`——多个题目目录的 `class Solution` 在默认包里被合并成同一个类型，断点、栈帧的源码定位全部串台。
+
+**结论：一道题一个 package**（`p1_two_sum/Solution.java` + `package p1_two_sum;`），全限定名唯一。package 声明放在 `// @lc code=start` 之前，LeetCode 提交只发标记之间的代码，不受影响。
+
+### 9.3 用 TCP 探测 JDWP 端口会把调试器的连接吃掉
+
+为了让 attach 前确认 JVM 就绪，最早的做法是 `net.connect(port)` 一下。结果 JVM 报：
+
+```
+Debugger failed to attach: handshake failed - connection prematurally closed
+```
+
+JDWP 的 socket transport **只接受一个连接**，探测本身就把这个名额用掉了。
+**结论：等 JVM 自己打印 `Listening for transport dt_socket at address: <port>`，不要连它。**（本地 1:1 复现过。）
+
+### 9.4 有 toString 反而先显示 `ListNode@13`
+
+java-debug 的变量展示逻辑：
+
+```java
+if (isLazyLoadingSupported(value)) {   // 有 toString 的对象就支持懒加载
+    varProxy.setLazyVariable(true);    // 先显示 ClassName@id
+} else {
+    value = formatDetailsValue(...);   // 才算 toString
+}
+```
+
+**结论：给 `ListNode` / `TreeNode` 加 `toString()`（显示成 `[1,2,3]`），并开 `debug.autoExpandLazyVariables` 让它自动展开。**
+
+### 9.5 入口和快捷键
+
+`F5` 被内置调试命令抢、context key 在窗口恢复时来不及刷新，前几轮一直「按下没反应」。
+**结论：入口做成编辑器里的 CodeLens（`// @lc code=end` 上方）+ 状态栏按钮；F5 仍然接管，但遇到非题目文件就原样交还给默认调试。** 另外，装完新版本必须重载窗口——扩展现在会检测「磁盘上的包比宿主进程新」并主动提示。
+
+### 9.6 当前能力边界
+
+- `void` 就地修改题：只打印第一个参数（`removeDuplicates` 这类需要打印 `[k, nums...]`，还没做）。
+- `Node`（图 / 随机指针链表）、`Map` 参数暂不支持。
+- 一个 package 一个题目，题目目录由「整理」命令负责搬家。
