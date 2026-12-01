@@ -266,7 +266,11 @@ export function parseManualInput(text: string, params: Param[]): JsonValue[] {
     .map((l) => l.replace(INPUT_HEAD, '').trim())
     .filter((l) => l.length > 0)
     .join('\n');
-  const args = parseInputText(cleaned, params);
+  let args = parseInputText(cleaned, params);
+  if (!args && !cleaned.includes('\n')) {
+    // 输入框里没法换行，允许用字面量 \n 表示换行（设计题两行用例）
+    args = parseInputText(cleaned.replace(/\\n/g, '\n'), params);
+  }
   if (!args) {
     throw new TestCaseError('无法解析测试用例，请检查格式（示例：nums = [2,7,11,15], target = 9）');
   }

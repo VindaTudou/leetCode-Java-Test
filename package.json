@@ -2,7 +2,7 @@
   "name": "leetcode-java-debugger",
   "displayName": "LeetCode Java Debugger",
   "description": "在本地调试 VSCode LeetCode 插件生成的 Java 题解：断点、单步、看变量。",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "publisher": "fangtudou",
   "license": "MIT",
   "engines": {
@@ -26,17 +26,22 @@
     "commands": [
       {
         "command": "lcJavaDebug.debug",
-        "title": "调试当前题目",
+        "title": "调试当前题目（默认用例）",
         "category": "LeetCode"
       },
       {
         "command": "lcJavaDebug.run",
-        "title": "运行当前题目",
+        "title": "运行当前题目（默认用例）",
+        "category": "LeetCode"
+      },
+      {
+        "command": "lcJavaDebug.customCase",
+        "title": "自定义用例调试",
         "category": "LeetCode"
       },
       {
         "command": "lcJavaDebug.pickCase",
-        "title": "选择 / 输入测试用例",
+        "title": "选择默认用例",
         "category": "LeetCode"
       },
       {
@@ -78,6 +83,11 @@
           "command": "lcJavaDebug.run",
           "when": "lcJavaDebug.isProblemFile",
           "group": "lcJavaDebug@2"
+        },
+        {
+          "command": "lcJavaDebug.customCase",
+          "when": "lcJavaDebug.isProblemFile",
+          "group": "lcJavaDebug@3"
         },
         {
           "command": "lcJavaDebug.migrate",
@@ -163,5 +173,13 @@
     "@types/vscode": "^1.75.0",
     "@vscode/test-electron": "^3.1.0",
     "typescript": "^5.4.0"
-  }
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/VindaTudou/leetCode-Java-Test.git"
+  },
+  "bugs": {
+    "url": "https://github.com/VindaTudou/leetCode-Java-Test/issues"
+  },
+  "homepage": "https://github.com/VindaTudou/leetCode-Java-Test#readme"
 }

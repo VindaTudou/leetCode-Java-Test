@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import { prepareProblem, sourcesFor, writeGenerated } from '../src/pipeline';
 import { compileJava, resolveToolchain, runJavaClass } from '../src/java';
 import { compareOutput, parseRunnerOutput } from '../src/result';
+import { parseManualInput } from '../src/examples';
 
 const fixtureDir = path.join(__dirname, '..', '..', 'test', 'fixtures');
 
@@ -105,6 +106,37 @@ test('带 package 的题解：Runner 放进同一个包并能跑通', async () =
   const run = await runJavaClass(tc, prepared.outDir, prepared.mainClass);
   const result = parseRunnerOutput(run.stdout);
   assert.equal(compareOutput(result.output, '[0,1]'), 'match', `实际输出 ${result.output}`);
+});
+
+test('自定义用例：带参数名 / 带「输入：」前缀', () => {
+  const params = [
+    { name: 'nums', type: 'int[]' },
+    { name: 'target', type: 'int' },
+  ];
+  assert.deepEqual(parseManualInput('nums = [2,7,11,15], target = 9', params), [[2, 7, 11, 15], 9]);
+  assert.deepEqual(parseManualInput('输入：nums = [3,2,4], target = 6', params), [[3, 2, 4], 6]);
+});
+
+test('自定义用例：设计题用字面量 \\n 分两行', () => {
+  const args = parseManualInput('["MyStack","push","push","top","pop","empty"]\\n[[],[1],[2],[],[],[]]', []);
+  assert.equal(args.length, 2);
+  assert.deepEqual((args[0] as unknown[]).slice(0, 2), ['MyStack', 'push']);
+  assert.deepEqual(args[1], [[], [1], [2], [], [], []]);
+});
+
+test('自定义用例：走 prepareProblem 的 manualInput 通道并跑出结果', async () => {
+  const tc = resolveToolchain();
+  const fsPath = path.join(fixtureDir, 'pkg', 'Solution.java');
+  const prepared = prepareProblem(fsPath, fs.readFileSync(fsPath, 'utf8'), {
+    workRoot: tempRoot(),
+    manualInput: 'nums = [3,2,4], target = 6',
+  });
+  assert.equal(prepared.selected.source, 'manual');
+  writeGenerated(prepared);
+  const compiled = await compileJava(tc, sourcesFor(prepared), prepared.outDir);
+  assert.equal(compiled.code, 0, compiled.stderr);
+  const run = await runJavaClass(tc, prepared.outDir, prepared.mainClass);
+  assert.equal(compareOutput(parseRunnerOutput(run.stdout).output, '[1,2]'), 'match');
 });
 
 test('compareOutput：数值与格式容错', () => {

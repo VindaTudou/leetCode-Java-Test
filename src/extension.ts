@@ -9,12 +9,16 @@ import {
   onSessionEnd,
 } from './debug';
 import { checkToolchain, compileJava, resolveToolchain, runJavaClass, startDebugJvm, Toolchain } from './java';
+import { parseTestCases } from './examples';
 import { executeMigration, findMigratableFiles, needsMigration, planMigration } from './naming';
+import { parseProblemFile } from './problemFile';
+import { parseSkeleton } from './skeleton';
 import {
   copySourceToLegalName,
   PreparedProblem,
   prepareProblem,
   PrepareError,
+  problemKey,
   sourcesFor,
   writeGenerated,
 } from './pipeline';
@@ -45,6 +49,7 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand('lcJavaDebug.debug', () => runProblem({ debug: true })),
     vscode.commands.registerCommand('lcJavaDebug.run', () => runProblem({ debug: false })),
     vscode.commands.registerCommand('lcJavaDebug.pickCase', () => pickCase()),
+    vscode.commands.registerCommand('lcJavaDebug.customCase', () => customCase()),
     vscode.commands.registerCommand('lcJavaDebug.showGenerated', () => showGenerated()),
     vscode.commands.registerCommand('lcJavaDebug.setup', () => setup()),
     vscode.commands.registerCommand('lcJavaDebug.migrate', () => migrateCurrent()),
@@ -89,19 +94,24 @@ class LcCodeLensProvider implements vscode.CodeLensProvider {
     const top = new vscode.Range(anchor, 0, anchor, 0);
     return [
       new vscode.CodeLens(top, {
-        title: '$(debug-alt) LeetCode 调试',
+        title: '$(debug-alt) 默认用例调试',
         command: 'lcJavaDebug.debug',
-        tooltip: '编译并断点调试当前题目（F5）',
+        tooltip: '用题目里的默认用例断点调试（F5）',
       }),
       new vscode.CodeLens(top, {
-        title: '$(play) LeetCode 运行',
+        title: '$(play) 默认用例运行',
         command: 'lcJavaDebug.run',
-        tooltip: '只跑一遍并比对期望输出（Ctrl+F5）',
+        tooltip: '用默认用例跑一遍并比对期望输出（Ctrl+F5）',
       }),
       new vscode.CodeLens(top, {
-        title: '$(beaker) 换用例',
+        title: '$(edit) 自定义用例调试…',
+        command: 'lcJavaDebug.customCase',
+        tooltip: '自己填一组测试用例再调试（会记住上次输入）',
+      }),
+      new vscode.CodeLens(top, {
+        title: '$(beaker) 选择用例',
         command: 'lcJavaDebug.pickCase',
-        tooltip: '在多组测试用例之间切换',
+        tooltip: '在多组默认用例之间切换',
       }),
     ];
   }
@@ -344,7 +354,7 @@ async function addUtilImport(editor: vscode.TextEditor): Promise<boolean> {
 /** 准备阶段：读文件 -> 解析 -> 生成 Runner -> 编译。失败时返回 undefined 并已提示用户。 */
 async function prepare(
   caseIndex?: number,
-  options: { forceCopy?: boolean; depth?: number } = {},
+  options: { forceCopy?: boolean; depth?: number; manualInput?: string } = {},
 ): Promise<PreparedProblem | undefined> {
   const editor = preferredEditor ?? vscode.window.activeTextEditor;
   preferredEditor = undefined;
@@ -405,7 +415,7 @@ async function prepare(
 
   let prepared: PreparedProblem;
   try {
-    prepared = prepareProblem(filePath, raw, { workRoot, caseIndex });
+    prepared = prepareProblem(filePath, raw, { workRoot, caseIndex, manualInput: options.manualInput });
   } catch (error) {
     const message = error instanceof PrepareError ? error.message : String(error);
     void vscode.window.showErrorMessage(`无法准备调试：${message}`, '手动输入用例').then(async (choice) => {
@@ -469,7 +479,7 @@ function showCompileError(stderr: string, prepared: PreparedProblem): void {
   });
 }
 
-async function runProblem(options: { debug: boolean; caseIndex?: number }): Promise<void> {
+async function runProblem(options: { debug: boolean; caseIndex?: number; manualInput?: string }): Promise<void> {
   diagCommand(options.debug ? 'cmd:debug' : 'cmd:run');
   const editor = activeProblemEditor();
   if (!editor) {
@@ -492,7 +502,7 @@ async function runProblem(options: { debug: boolean; caseIndex?: number }): Prom
   } catch {
     /* 诊断日志失败不影响使用 */
   }
-  const prepared = await prepare(options.caseIndex);
+  const prepared = await prepare(options.caseIndex, { manualInput: options.manualInput });
   if (!prepared) {
     return;
   }
@@ -640,6 +650,68 @@ function labelOfCase(prepared: PreparedProblem): string {
     return '手动输入';
   }
   return `示例 ${c.index}`;
+}
+
+/** 保存自定义用例的文件（每道题一份，下次自动带出）。 */
+function customCasePath(editor: vscode.TextEditor, workRootName: string): string {
+  const filePath = editor.document.uri.fsPath;
+  const workRoot = path.join(workspaceRootFor(filePath), workRootName);
+  return path.join(workRoot, problemKey(filePath, workRoot), 'custom-case.txt');
+}
+
+/** 默认用例的输入文本，作为自定义用例的初始值。 */
+function defaultCaseText(editor: vscode.TextEditor): string {
+  try {
+    const raw = editor.document.getText();
+    const problem = parseProblemFile(editor.document.uri.fsPath, raw);
+    const skeleton = parseSkeleton(problem.code);
+    const params = skeleton.kind === 'function' ? skeleton.mainClass.methods[0]?.params ?? [] : [];
+    const cases = parseTestCases(problem.description, params);
+    return cases[0]?.inputText ?? '';
+  } catch {
+    return '';
+  }
+}
+
+/** 自定义用例：输入框 -> 记住 -> 用它调试。 */
+async function customCase(): Promise<void> {
+  const editor = activeProblemEditor();
+  if (!editor) {
+    void vscode.window.showWarningMessage('请先打开一道 LeetCode 的 Java 题解。');
+    return;
+  }
+  const cfg = readConfiguration();
+  const storePath = customCasePath(editor, cfg.workRootName);
+  let initial = '';
+  try {
+    initial = fs.readFileSync(storePath, 'utf8').trim();
+  } catch {
+    initial = '';
+  }
+  if (!initial) {
+    const clip = (await vscode.env.clipboard.readText()).trim();
+    initial = /^\[|\w\s*=/.test(clip) ? clip : defaultCaseText(editor);
+  }
+
+  const input = await vscode.window.showInputBox({
+    title: '自定义测试用例',
+    prompt: '例：nums = [2,7,11,15], target = 9；设计题用 \\n 分隔两行：["MyStack","push"]\\n[[],[1]]',
+    value: initial,
+    ignoreFocusOut: true,
+    validateInput: (value) => (value.trim().length > 0 ? undefined : '用例不能为空'),
+  });
+  if (input === undefined) {
+    return;
+  }
+  const text = input.trim();
+  try {
+    fs.mkdirSync(path.dirname(storePath), { recursive: true });
+    fs.writeFileSync(storePath, text, 'utf8');
+  } catch {
+    /* 记不住也没关系 */
+  }
+  preferredEditor = editor;
+  await runProblem({ debug: true, manualInput: text });
 }
 
 async function pickCase(): Promise<void> {
