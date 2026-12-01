@@ -2,7 +2,7 @@
   "name": "leetcode-java-debugger",
   "displayName": "LeetCode Java Debugger",
   "description": "在本地调试 VSCode LeetCode 插件生成的 Java 题解：断点、单步、看变量。",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "publisher": "fangtudou",
   "license": "MIT",
   "engines": {
@@ -142,6 +142,11 @@
           "type": "boolean",
           "default": true,
           "description": "调试时临时隐藏其它文件的断点（多道题的 class Solution 同名，别的题的断点会绑到当前题上），会话结束后自动恢复。"
+        },
+        "leetcodeJavaDebug.autoMigrate": {
+          "type": "boolean",
+          "default": true,
+          "description": "发现题目文件不在 <p题号>/Solution.java 结构里时，直接静默整理（搬目录 + 补 package 和 import java.util.*），不再弹窗询问。"
         }
       }
     }

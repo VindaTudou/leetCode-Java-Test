@@ -32,7 +32,7 @@
   // 每题一个 package 目录 + Solution.java：
   // Java 语言服务器只认合法文件名，而且多道题的 class Solution 同名会互相干扰
   "leetcode.filePath": {
-    "java": { "folder": "p${id}_${snake_case_name}", "filename": "Solution.${ext}" }
+    "java": { "folder": "p${id}", "filename": "Solution.${ext}" }
   },
 
   // 让变量面板自动展开「懒加载」变量：否则 ListNode 会先显示成 ListNode@1a2b，
@@ -46,7 +46,7 @@
 ## 用法
 
 1. 用 LeetCode 插件拉一道题，写好题解。
-2. 光标停在该文件里，按 `F5`。若是老格式（`1.two-sum.java` 或没有 package 的 `Solution.java`），扩展会弹窗问要不要整理成 `p1_two_sum/Solution.java`——选「整理并继续」。
+2. 光标停在该文件里，按 `F5`。扩展会自动把题目整理成 `p1/Solution.java`（搬目录 + 补 `package` 和 `import java.util.*;`），不需要你确认。
 3. 断点命中，开始调试。
 
 > 已经有的一堆 `1.xxx.java` 可以一次性收拾：命令面板执行 `LeetCode: 整理题目为可调试的目录结构`，选「整理这个目录下的全部」。

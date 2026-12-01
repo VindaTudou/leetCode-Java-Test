@@ -35,7 +35,9 @@ export function planMigration(fsPath: string, workspaceRoot: string, raw: string
   const dir = path.dirname(fsPath);
   const fileBase = path.basename(fsPath, path.extname(fsPath));
   const sourceBase = fileBase === 'Solution' ? path.basename(dir) : fileBase;
-  const packageName = slugToPackage(sourceBase);
+  // 优先用 @lc id 生成 p128 这种稳定包名（题目名是中文时也能用）
+  const meta = parseMeta(raw);
+  const packageName = meta.id ? `p${meta.id}` : slugToPackage(sourceBase);
   const folder = path.join(workspaceRoot, packageName);
   const hasPackage = /^\s*package\s+[\w.]+\s*;/m.test(raw);
   return {
@@ -47,20 +49,65 @@ export function planMigration(fsPath: string, workspaceRoot: string, raw: string
   };
 }
 
+/** 比较两份代码是否「实质相同」（忽略 package / import 行与空白）。 */
+function normalizeForCompare(text: string): string {
+  return text
+    .split(/\r\n|\n|\r/)
+    .filter((line) => !/^\s*package\s/.test(line) && !/^\s*import\s/.test(line))
+    .join('\n')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 export function executeMigration(plan: MigrationPlan): void {
   if (path.resolve(plan.from) === path.resolve(plan.to)) {
+    ensureFileHeader(plan.to, plan.needsPackageLine ? plan.packageName : undefined);
     return;
   }
-  if (fs.existsSync(plan.to)) {
-    throw new Error(`目标文件已存在：${plan.to}`);
-  }
   fs.mkdirSync(plan.folder, { recursive: true });
-  fs.renameSync(plan.from, plan.to);
-  if (plan.needsPackageLine) {
-    const content = fs.readFileSync(plan.to, 'utf8');
-    if (!/^\s*package\s+[\w.]+\s*;/m.test(content)) {
-      fs.writeFileSync(plan.to, `package ${plan.packageName};\n\n${content}`, 'utf8');
+
+  if (fs.existsSync(plan.to)) {
+    const existing = fs.readFileSync(plan.to, 'utf8');
+    const incoming = fs.readFileSync(plan.from, 'utf8');
+    if (normalizeForCompare(existing) === normalizeForCompare(incoming)) {
+      // 同一份代码，删掉重复的那份
+      fs.rmSync(plan.from, { force: true });
+      ensureFileHeader(plan.to, plan.needsPackageLine ? plan.packageName : undefined);
+      return;
     }
+    // 内容不同：先备份旧文件，再覆盖
+    const backupDir = path.join(path.dirname(plan.folder), '.lcdebug', 'backup');
+    fs.mkdirSync(backupDir, { recursive: true });
+    fs.copyFileSync(plan.to, path.join(backupDir, `${path.basename(plan.folder)}-${Date.now()}.java`));
+  }
+
+  fs.renameSync(plan.from, plan.to);
+  ensureFileHeader(plan.to, plan.needsPackageLine ? plan.packageName : undefined);
+}
+
+/**
+ * 补上 package 与 `import java.util.*;`。
+ * LeetCode 判题机自带 java.util 的隐式导入，本地 javac 没有，所以要补。
+ * import 放在 `// @lc code=start` 之前，不会被提交上去。
+ */
+export function ensureFileHeader(filePath: string, packageName?: string): void {
+  let content = fs.readFileSync(filePath, 'utf8');
+  let changed = false;
+
+  if (packageName && !/^\s*package\s+[\w.]+\s*;/m.test(content)) {
+    content = `package ${packageName};\n\n${content}`;
+    changed = true;
+  }
+  if (!/^\s*import\s+java\.util\.\*;/m.test(content)) {
+    const lines = content.split('\n');
+    const marker = lines.findIndex((l) => l.includes('@lc code=start'));
+    const insertAt = marker >= 0 ? marker : 0;
+    lines.splice(insertAt, 0, 'import java.util.*;', '');
+    content = lines.join('\n');
+    changed = true;
+  }
+  if (changed) {
+    fs.writeFileSync(filePath, content, 'utf8');
   }
 }
 

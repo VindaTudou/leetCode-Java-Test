@@ -299,6 +299,48 @@ function workspaceRootFor(filePath: string): string {
   return folder ? folder.uri.fsPath : path.dirname(filePath);
 }
 
+/** LeetCode 判题机隐式导入的 java.util 类型：本地编译缺 import 时自动补。 */
+const UTIL_CLASSES = new Set([
+  'Set', 'HashSet', 'LinkedHashSet', 'TreeSet', 'Map', 'HashMap', 'LinkedHashMap', 'TreeMap',
+  'List', 'ArrayList', 'LinkedList', 'Deque', 'ArrayDeque', 'Queue', 'PriorityQueue', 'Stack',
+  'Iterator', 'ListIterator', 'Collections', 'Arrays', 'Comparator', 'Objects', 'Optional',
+  'Random', 'Scanner', 'BitSet', 'Vector', 'Hashtable', 'EnumMap', 'EnumSet', 'StringJoiner',
+  'AbstractMap', 'AbstractList', 'AbstractSet', 'SortedSet', 'SortedMap', 'NavigableSet', 'NavigableMap',
+]);
+
+function missingUtilSymbols(stderr: string): string[] {
+  const symbols: string[] = [];
+  const patterns = [/符号:\s*类\s+([A-Za-z_$][\w$]*)/g, /symbol:\s*class\s+([A-Za-z_$][\w$]*)/g];
+  for (const re of patterns) {
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(stderr)) !== null) {
+      symbols.push(m[1]);
+    }
+  }
+  const unique = [...new Set(symbols)];
+  return unique.every((s) => UTIL_CLASSES.has(s)) ? unique : [];
+}
+
+/** 在 `// @lc code=start` 之前插入 import java.util.*;（不进入提交区）。 */
+async function addUtilImport(editor: vscode.TextEditor): Promise<boolean> {
+  const doc = editor.document;
+  const text = doc.getText();
+  if (/^\s*import\s+java\.util\.\*;/m.test(text)) {
+    return false;
+  }
+  const lines = text.split(/\r\n|\n|\r/);
+  let insertLine = lines.findIndex((l) => l.includes('@lc code=start'));
+  if (insertLine < 0) {
+    const pkgLine = lines.findIndex((l) => /^\s*package\s/.test(l));
+    insertLine = pkgLine + 1;
+  }
+  const edit = new vscode.WorkspaceEdit();
+  edit.insert(doc.uri, new vscode.Position(insertLine, 0), 'import java.util.*;\n\n');
+  await vscode.workspace.applyEdit(edit);
+  await doc.save();
+  return true;
+}
+
 /** 准备阶段：读文件 -> 解析 -> 生成 Runner -> 编译。失败时返回 undefined 并已提示用户。 */
 async function prepare(
   caseIndex?: number,
@@ -326,30 +368,22 @@ async function prepare(
   }
   log('');
   log(`=== ${new Date().toLocaleString()} 准备调试 ${path.basename(filePath)} ===`);
+  await ensureWorkspaceGenerateSettings();
   const configuredMode = vscode.workspace.getConfiguration('leetcodeJavaDebug').get<string>('compileMode', 'inplace');
 
   // 文件名非法 / 没有 package：JDT 会把多道题的 class Solution 当成同一个类，断点串台。
-  if (configuredMode !== 'copy' && !options.forceCopy && needsMigration(filePath, raw) && (options.depth ?? 0) < 2) {
-    const plan = planMigration(filePath, workspaceRootFor(filePath), raw);
-    const choice = await vscode.window.showWarningMessage(
-      `每道题都叫 class Solution，Java 语言服务器会当成同一个类，断点会串到别的题上。建议整理成 ${plan.packageName}/Solution.java（加一行 package 声明，LeetCode 提交不受影响）。`,
-      { modal: true },
-      '整理并继续',
-      '先这样调试',
-    );
-    if (choice === '整理并继续') {
-      try {
-        executeMigration(plan);
-        const doc = await vscode.workspace.openTextDocument(plan.to);
-        await vscode.window.showTextDocument(doc);
-        return prepare(caseIndex, { ...options, depth: (options.depth ?? 0) + 1 });
-      } catch (error) {
-        void vscode.window.showErrorMessage(`整理失败：${String(error)}`);
-        return undefined;
-      }
-    }
-    if (choice !== '先这样调试') {
-      return undefined;
+  // 直接静默整理成 p128/Solution.java，不再弹窗。
+  const autoMigrate = vscode.workspace.getConfiguration('leetcodeJavaDebug').get<boolean>('autoMigrate', true);
+  if (autoMigrate && needsMigration(filePath, raw) && (options.depth ?? 0) < 2) {
+    try {
+      const plan = planMigration(filePath, workspaceRootFor(filePath), raw);
+      executeMigration(plan);
+      log(`▶ 已自动整理：${path.basename(filePath)} → ${path.relative(workspaceRootFor(filePath), plan.to)}`);
+      const doc = await vscode.workspace.openTextDocument(plan.to);
+      await vscode.window.showTextDocument(doc, { preview: false });
+      return prepare(caseIndex, { ...options, depth: (options.depth ?? 0) + 1 });
+    } catch (error) {
+      log(`▶ 自动整理失败：${String(error)}`);
     }
   }
 
@@ -390,6 +424,16 @@ async function prepare(
   lastPrepared = prepared;
 
   let compiled = await compileJava(cfg.toolchain, sourcesFor(prepared), prepared.outDir);
+  if (compiled.code !== 0) {
+    const symbols = missingUtilSymbols(compiled.stderr);
+    if (symbols.length > 0 && (await addUtilImport(editor))) {
+      log(`▶ 编译缺 java.util 导入（${symbols.join(', ')}），已自动补上 import java.util.*;`);
+      if (useCopy) {
+        copySourceToLegalName(prepared);
+      }
+      compiled = await compileJava(cfg.toolchain, sourcesFor(prepared), prepared.outDir);
+    }
+  }
   if (compiled.code !== 0 && !useCopy && /should be declared in a file named/i.test(compiled.stderr)) {
     // public class 的文件名不匹配：自动退回到「复制成 类名.java」
     copySourceToLegalName(prepared);
@@ -684,13 +728,43 @@ async function configureLeetCodeFilePath(interactive: boolean): Promise<boolean>
   }
   const merged = {
     ...current,
-    java: { ...javaCfg, folder: 'p${id}_${snake_case_name}', filename: 'Solution.${ext}' },
+    java: { ...javaCfg, folder: 'p${id}', filename: 'Solution.${ext}' },
   };
   const target = vscode.workspace.workspaceFolders?.length
     ? vscode.ConfigurationTarget.Workspace
     : vscode.ConfigurationTarget.Global;
   await leetcodeCfg.update('filePath', merged, target);
   return true;
+}
+
+/** 让 LeetCode 插件以后直接把题目生成到 p123/Solution.java，并带上题目描述。 */
+async function ensureWorkspaceGenerateSettings(): Promise<void> {
+  if (!vscode.workspace.workspaceFolders?.length) {
+    return;
+  }
+  try {
+    const leetcode = vscode.workspace.getConfiguration('leetcode');
+    const current = (leetcode.get<Record<string, unknown>>('filePath') ?? {}) as Record<string, unknown>;
+    const javaCfg = (current.java ?? {}) as Record<string, unknown>;
+    let changed = false;
+    if (String(javaCfg.folder ?? '') !== 'p${id}') {
+      await leetcode.update(
+        'filePath',
+        { ...current, java: { ...javaCfg, folder: 'p${id}', filename: 'Solution.${ext}' } },
+        vscode.ConfigurationTarget.Workspace,
+      );
+      changed = true;
+    }
+    if (leetcode.get<boolean>('showCommentDescription', false) !== true) {
+      await leetcode.update('showCommentDescription', true, vscode.ConfigurationTarget.Workspace);
+      changed = true;
+    }
+    if (changed) {
+      log('▶ 已更新工作区设置：leetcode.filePath = p${id}/Solution.${ext}，并开启 showCommentDescription');
+    }
+  } catch {
+    /* 设置写不进去不影响调试 */
+  }
 }
 
 /** 手动整理：把题目搬进独立 package，例如 1.two-sum/Solution.java -> p1_two_sum/Solution.java */
